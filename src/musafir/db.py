@@ -155,6 +155,10 @@ def host_stats(conn):
 
 def forget_document(conn, url):
     """Drop a page's document (and copies of it) with its chunks, keyword index and vectors; `index` redoes it."""
+    if not conn.in_transaction:  # take the write lock first (waiting for it): see the comment below
+        conn.execute("BEGIN IMMEDIATE")
+    # Otherwise a read inside the transaction pins a snapshot, and if another program commits before the first
+    # delete, SQLite can't turn it into a write and fails at once with "database is locked", whatever the timeout.
     sql = ("SELECT id FROM documents WHERE url = ? UNION "  # UNION, not OR: each half uses its index
            "SELECT id FROM documents WHERE duplicate_of IN (SELECT id FROM documents WHERE url = ?)")
     ids = [row[0] for row in conn.execute(sql, (url, url))]

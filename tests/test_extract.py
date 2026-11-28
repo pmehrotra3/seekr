@@ -97,3 +97,31 @@ def test_dropping_a_document_uses_indexes_not_a_full_scan(tmp_path):
         ("SELECT id FROM chunks WHERE doc_id = ?", (1,)),
         ("DELETE FROM chunks WHERE doc_id = ?", (1,)))]
     assert not [step for plan in plans for step in plan if step[3].startswith("SCAN")]
+
+
+def test_dropping_a_document_survives_another_program_writing_meanwhile(tmp_path):
+    # Recrawl failed at once with "database is locked": a read inside the transaction pinned a snapshot, and once
+    # the crawler committed, SQLite refused to turn it into a write (and doesn't wait for that, whatever the timeout).
+    path = tmp_path / "t.db"
+    conn, other = db.connect(path), db.connect(path)
+    other.execute("PRAGMA busy_timeout = 1000")  # if the test is wrong, fail fast rather than wait 10 minutes
+    doc = {"title": "T", "description": "", "published": "", "language": "en", "text": "some words " * 30,
+           "image": "", "video": ""}
+    extract.save_document(conn, "https://x.com/a", doc)
+    conn.execute("DELETE FROM chunks")  # like a duplicate page: no chunks, so nothing is written before the read
+    conn.commit()
+
+    seen, tried = [], []
+
+    def crawler_commits(statement):  # runs before each statement: write just after the sqlite_master check
+        seen.append(statement)
+        if len(seen) > 1 and "sqlite_master" in seen[-2]:
+            tried.append(True)  # (errors in a trace callback are swallowed, so record that it ran)
+            other.execute("INSERT INTO frontier (url, host, depth) VALUES ('https://h/', 'h', 0)")
+            other.commit()  # fails once forget_document holds the write lock, as it should: the crawler waits
+
+    conn.set_trace_callback(crawler_commits)
+    db.forget_document(conn, "https://x.com/a")
+    conn.commit()
+    assert tried
+    assert conn.execute("SELECT count(*) FROM documents").fetchone()[0] == 0
