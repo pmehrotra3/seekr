@@ -11,7 +11,7 @@ from pathlib import Path
 from musafir import config, db
 from musafir.crawl import crawler, dailymotion, discover
 from musafir.index import bm25, embed, export, extract, pagerank, wikipedia
-from musafir.search import evaluate, ranker
+from musafir.search import beir, evaluate, ranker
 from musafir.server import api, web
 
 log = logging.getLogger("musafir.live")
@@ -123,6 +123,16 @@ def cmd_eval(args):
         print(f"{mode:10} {mrr:7.3f} {ndcg:8.3f} {p50:7.0f} {p95:7.0f}")
 
 
+def cmd_beir(args):
+    modes = args.modes.split(",") if args.modes else None
+    for name in args.datasets:
+        count, report = beir.run(name, args.split, modes, args.limit)
+        print(f"{name}: {count} queries on {embed.best_device()}")
+        print(f"{'stage':10} {'nDCG@10':>8} {'MRR@10':>7} {'p50 ms':>7}")
+        for mode, (ndcg, mrr, p50) in report.items():
+            print(f"{mode:10} {ndcg:8.3f} {mrr:7.3f} {p50:7.0f}", flush=True)
+
+
 def cmd_serve(args):
     import uvicorn
 
@@ -203,6 +213,7 @@ COMMANDS = {
     "stats": cmd_stats,
     "search": cmd_search,
     "eval": cmd_eval,
+    "beir": cmd_beir,
     "keys": cmd_keys,
     "export": cmd_export,
     "archive": cmd_archive,
@@ -227,6 +238,11 @@ def main(argv=None):
             command.add_argument("--forever", action="store_true", help="crawl nonstop and keep finding new sites")
         if name == "eval":
             command.add_argument("--split", choices=["dev", "test"], help="only the dev (tuning) or test queries")
+        if name == "beir":
+            command.add_argument("datasets", nargs="+", help="BEIR datasets, e.g. scifact nfcorpus fiqa")
+            command.add_argument("--split", default="test", help="which judgements to score (default: test)")
+            command.add_argument("--modes", help="comma-separated stages (default: bm25,vector,hybrid,pagerank,full)")
+            command.add_argument("--limit", type=int, help="only the first N queries (for a quick try)")
         if name in ("export", "daily"):
             command.add_argument("out", help="new database file for serving (no HTML, no crawl queue)")
         if name == "dailymotion":
