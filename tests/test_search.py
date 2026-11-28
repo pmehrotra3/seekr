@@ -6,11 +6,15 @@ from musafir.index import bm25, embed, pagerank
 from musafir.search import ranker
 
 
-def test_rrf_rewards_agreement():
-    fused, ranks = ranker.rrf({"bm25": [("a", 9), ("b", 5)], "vector": [("b", 0.9), ("c", 0.8)]})
-    assert max(fused, key=fused.get) == "b"  # 2nd + 1st beats a single 1st place
+def test_fusion_blends_scaled_scores_and_rewards_agreement():
+    rankings = {"bm25": [("a", 9), ("b", 5), ("d", 1)], "vector": [("b", 0.9), ("c", 0.8), ("a", 0.7)]}
+    fused, ranks = ranker.fuse(rankings, vector_weight=0.7)
+    assert max(fused, key=fused.get) == "b"  # 1st for vectors and 2nd for BM25
     assert ranks["b"] == {"bm25": 2, "vector": 1}
-    assert np.isclose(fused["a"], 1 / 61)
+    assert np.isclose(fused["a"], 0.3 * 1.0, atol=1e-5)  # BM25's best, vectors' worst
+    assert fused["c"] > fused["a"]  # vectors count more: their 2nd beats BM25's 1st
+    only, _ = ranker.fuse({"bm25": [("x", 3)]})
+    assert np.isclose(only["x"], 1.0, atol=1e-5)  # a single hit is that list's best
 
 
 def test_highlight_marks_words_and_escapes_html():

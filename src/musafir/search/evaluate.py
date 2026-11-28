@@ -7,7 +7,7 @@ from pathlib import Path
 from musafir import config
 
 QUERIES_FILE = config.PACKAGE / "search" / "queries.jsonl"
-# hybrid = BM25 + vectors fused with RRF; pagerank = hybrid + link authority; full = + cross-encoder + final score
+# hybrid = BM25 + vectors blended (fuse); pagerank = hybrid + link authority; full = + cross-encoder + final score
 MODES = ["bm25", "vector", "hybrid", "pagerank", "full"]
 
 

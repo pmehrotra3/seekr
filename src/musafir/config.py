@@ -58,7 +58,9 @@ W_RELEVANCE, W_PAGERANK, W_FRESHNESS, W_EXACT = 0.90, 0.05, 0.0, 0.05
 W_SITE = float(os.environ.get("MUSAFIR_W_SITE", "0.05"))  # how many other sites link to the result's site
 # The cross-encoder's scores bunch up near 1.0 on a big index; the first-stage agreement breaks those ties.
 W_RETRIEVAL = float(os.environ.get("MUSAFIR_W_RETRIEVAL", "0.05"))  # tuned on the dev split only
-W_RRF_PAGERANK = float(os.environ.get("MUSAFIR_W_RRF_PAGERANK", "0.005"))  # RRF scores are ~0.01-0.03
+W_HYBRID_PAGERANK = float(os.environ.get("MUSAFIR_W_HYBRID_PAGERANK", "0.15"))  # blended scores are 0..1
+# How much the vector score counts against BM25 in the blend (tuned on BEIR dev splits: SciFact, NFCorpus, FiQA)
+W_VECTOR = float(os.environ.get("MUSAFIR_W_VECTOR", "0.7"))
 THIN_PAGE_WORDS, THIN_PAGE_PENALTY = 50, 0.8
 # Tabs. "news" means these sites; fresher stories rank higher there.
 NEWS_SITES = {"bbc.com", "aljazeera.com", "thehindu.com", "indianexpress.com", "timesofindia.indiatimes.com",
