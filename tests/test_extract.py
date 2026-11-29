@@ -88,6 +88,21 @@ def test_page_video_finds_embedded_players():
     assert extract.page_video('<a href="https://youtube.com/@nasa">YouTube</a>', "") == ""  # a social link
 
 
+def test_index_pages_walks_forward_from_the_last_page(tmp_path):
+    # Each batch used to re-read every page from the first one, extracted or not: hours with millions of pages.
+    conn = db.connect(tmp_path / "t.db")
+    for i in range(5):
+        url = f"https://x.com/{i}"
+        db.save_page(conn, url, url, 200, "T", ARTICLE.replace("Ownership", f"O{i}"), [])
+    extract.index_pages(conn, batch_size=2)
+    queries = []
+    conn.set_trace_callback(lambda sql: queries.append(sql) if sql.startswith("SELECT p.url") else None)
+    db.save_page(conn, "https://x.com/new", "https://x.com/new", 200, "T", ARTICLE.replace("Ownership", "New"), [])
+    assert extract.index_pages(conn, batch_size=2)["new"] == 1
+    plan = conn.execute("EXPLAIN QUERY PLAN " + queries[-1]).fetchall()  # the query as index_pages ran it
+    assert not [step for step in plan if step[3].startswith("SCAN")]  # starts at the last page, not the first
+
+
 def test_dropping_a_document_uses_indexes_not_a_full_scan(tmp_path):
     # Recrawling drops old documents while holding the write lock: a scan of millions of rows locked out other programs.
     conn = db.connect(tmp_path / "t.db")

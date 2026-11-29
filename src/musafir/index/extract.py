@@ -109,11 +109,14 @@ def extract_row(row):
 
 def index_pages(conn, batch_size=1000):
     """Extract every page that has no document yet, using all CPU cores. Returns counts."""
-    sql = """SELECT p.url, p.html, p.final_url, p.title FROM pages p
-             LEFT JOIN documents d ON d.url = p.url WHERE d.url IS NULL LIMIT ?"""
+    # Walk forward by rowid: starting from the first page, every batch re-read every page already extracted.
+    sql = """SELECT p.url, p.html, p.final_url, p.title, p.rowid FROM pages p LEFT JOIN documents d ON d.url = p.url
+             WHERE p.rowid > ? AND d.url IS NULL ORDER BY p.rowid LIMIT ?"""
     counts = {"new": 0, "duplicate": 0, "empty": 0}
+    last = 0
     with ProcessPoolExecutor() as pool:
-        while rows := [tuple(row) for row in conn.execute(sql, (batch_size,))]:
+        while rows := [tuple(row) for row in conn.execute(sql, (last, batch_size))]:
+            last, rows = rows[-1][4], [row[:4] for row in rows]
             # One page per task, so a single huge page never leaves the other cores waiting.
             for row, doc in zip(rows, pool.map(extract_row, rows), strict=False):
                 counts[save_document(conn, row[0], doc)] += 1
