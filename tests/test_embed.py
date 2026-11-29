@@ -31,6 +31,22 @@ def test_embed_chunks_is_incremental(tmp_path):
     assert embed.embed_chunks(conn) == 0
 
 
+def test_embed_chunks_walks_forward_and_skips_embedded_ones(tmp_path):
+    # Each batch used to re-read every chunk from the first one: with millions embedded it took days.
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("INSERT INTO documents (id, url, title) VALUES (1, 'https://x.com', 'X')")
+    conn.executemany("INSERT INTO chunks (id, doc_id, position, text) VALUES (?, 1, ?, 'words')",
+                     [(i, i) for i in range(1, 8)])
+    conn.execute("INSERT INTO embeddings VALUES (3, ?)", (np.zeros(384, np.float32).tobytes(),))  # done before
+    batches = []
+    conn.set_trace_callback(lambda sql: batches.append(sql) if sql.startswith("SELECT c.id") else None)
+    assert embed.embed_chunks(conn, batch_size=2) == 6
+    assert len(batches) == 4  # 3 batches of new chunks, then one that finds none
+    assert {row[0] for row in conn.execute("SELECT chunk_id FROM embeddings")} == set(range(1, 8))
+    plan = conn.execute("EXPLAIN QUERY PLAN " + batches[-1]).fetchall()  # the query as embed_chunks ran it
+    assert not [step for step in plan if step[3].startswith("SCAN")]  # starts at the last chunk, not the first
+
+
 def test_empty_index_returns_nothing(tmp_path):
     assert embed.VectorIndex(db.connect(tmp_path / "t.db")).search(np.zeros(384, np.float32)) == []
 

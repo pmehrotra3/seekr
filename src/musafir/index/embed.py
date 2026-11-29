@@ -48,10 +48,13 @@ def embed_query(query):
 
 def embed_chunks(conn, batch_size=1024):
     """Embed every chunk that has no vector yet. The page title goes in too, for context."""
+    # Walk forward from the last chunk seen: starting from the first chunk every batch re-read every chunk already
+    # embedded (millions, with Wikipedia), and the job slowed down the further it got.
     sql = """SELECT c.id, d.title, c.text FROM chunks c JOIN documents d ON d.id = c.doc_id
-             LEFT JOIN embeddings e ON e.chunk_id = c.id WHERE e.chunk_id IS NULL LIMIT ?"""
-    total = 0
-    while rows := conn.execute(sql, (batch_size,)).fetchall():
+             LEFT JOIN embeddings e ON e.chunk_id = c.id WHERE c.id > ? AND e.chunk_id IS NULL ORDER BY c.id LIMIT ?"""
+    total, last = 0, 0
+    while rows := conn.execute(sql, (last, batch_size)).fetchall():
+        last = rows[-1]["id"]
         vectors = embed_texts([f"{row['title']}\n{row['text']}" for row in rows])
         conn.executemany(
             "INSERT INTO embeddings VALUES (?, ?)",
