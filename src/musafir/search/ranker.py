@@ -137,23 +137,32 @@ def freshness(published):
 class SearchEngine:
     def __init__(self, conn):
         self.conn = conn
-        self.version = None
+        self.vectors_version = self.ranks_version = object()  # never equal: the first refresh loads everything
         self.refresh()
 
     def refresh(self):
-        """Reload the vectors and PageRank if `index` or `rank` changed them since the last load."""
+        """Reload the vectors, and PageRank and site scores, if they changed since the last load."""
         self.refreshed_at = time.monotonic()
-        version = tuple(self.conn.execute(
-            "SELECT (SELECT MAX(chunk_id) FROM embeddings), (SELECT COUNT(*) FROM pagerank), "
-            "(SELECT COUNT(*) FROM sites)").fetchone())
-        if version == self.version:
-            return
-        self.version = version
-        self.vectors = embed.VectorIndex(self.conn)
-        logs = {doc: math.log(score) for doc, score in self.conn.execute("SELECT doc_id, score FROM pagerank")}
-        low, high = min(logs.values(), default=0.0), max(logs.values(), default=1.0)
-        self.pagerank = {doc: (value - low) / ((high - low) or 1) for doc, value in logs.items()}  # 0..1
-        self.sites = dict(self.conn.execute("SELECT site, score FROM sites").fetchall())
+        vectors, ranks = self.versions()
+        if vectors != self.vectors_version:
+            self.vectors = embed.VectorIndex(self.conn)
+            self.vectors_version = vectors
+        if ranks != self.ranks_version:
+            logs = {doc: math.log(score) for doc, score in self.conn.execute("SELECT doc_id, score FROM pagerank")}
+            low, high = min(logs.values(), default=0.0), max(logs.values(), default=1.0)
+            self.pagerank = {doc: (value - low) / ((high - low) or 1) for doc, value in logs.items()}  # 0..1
+            self.sites = dict(self.conn.execute("SELECT site, score FROM sites").fetchall())
+            self.ranks_version = ranks
+
+    def versions(self):
+        """(vectors, ranks) version. A published database says when each is complete (see index/publish.py)."""
+        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'publish_state'").fetchone():
+            state = dict(self.conn.execute("SELECT key, value FROM publish_state").fetchall())
+            if "vectors_version" in state or "ranks_version" in state:
+                return state.get("vectors_version"), state.get("ranks_version")
+        return tuple(self.conn.execute(  # otherwise (the crawl database itself): what's in the tables
+            "SELECT (SELECT MAX(chunk_id) FROM embeddings), "
+            "((SELECT COUNT(*) FROM pagerank) || '/' || (SELECT COUNT(*) FROM sites))").fetchone())
 
     def candidates(self, query, mode="full", site=None, kind="all"):
         """Best chunk per page from BM25 and/or vectors, blended (see fuse). English pages of the tab's kind only."""
@@ -166,7 +175,10 @@ class SearchEngine:
         fused, ranks = fuse(rankings)
         pages, seen = [], set()
         for chunk_id in sorted(fused, key=fused.get, reverse=True):
-            page = dict(self.conn.execute(CHUNK_SQL, (chunk_id,)).fetchone())
+            row = self.conn.execute(CHUNK_SQL, (chunk_id,)).fetchone()
+            if row is None:  # its page was removed after the vectors were loaded (refetched or gone)
+                continue
+            page = dict(row)
             host = urlsplit(page["url"]).netloc
             if page["doc_id"] in seen or not (page["language"] or "en").startswith("en"):
                 continue

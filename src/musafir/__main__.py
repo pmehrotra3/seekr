@@ -10,7 +10,7 @@ from pathlib import Path
 
 from musafir import config, db
 from musafir.crawl import crawler, dailymotion, discover
-from musafir.index import bm25, embed, export, extract, pagerank, wikipedia
+from musafir.index import bm25, embed, export, extract, pagerank, publish, wikipedia
 from musafir.search import beir, evaluate, ranker
 from musafir.server import api, web
 
@@ -41,8 +41,29 @@ def cmd_index(args):
     print(f"new: {counts['new']}  duplicates: {counts['duplicate']}  no main text: {counts['empty']}")
     print(f"Images and videos: checked {extract.add_media(conn)} older pages")
     print(f"Keyword index: added {bm25.build_index(conn)} chunks")
-    print(f"Embedding chunks on {embed.best_device()}:")
-    print(f"embedded: {embed.embed_chunks(conn)}")
+    if getattr(args, "keywords_only", False):  # vectors come later: `musafir embed`
+        return
+    cmd_embed(args)
+
+
+def cmd_embed(args):
+    minutes = getattr(args, "minutes", None)
+    until = time.monotonic() + minutes * 60 if minutes else None
+    print(f"Embedding chunks on {embed.best_device()}" + (f" for up to {minutes} minutes:" if minutes else ":"))
+    print(f"embedded: {embed.embed_chunks(db.connect(), until=until)}")
+
+
+def cmd_publish(args):
+    print(f"Publishing changes to {args.out}:", flush=True)
+    print(publish.publish(db.connect(), args.out, ranks=args.ranks))
+
+
+def cmd_recrawl(args):
+    """The daily refresh of old pages: fetch the oldest again, and the newest videos."""
+    conn = db.connect()
+    print(f"Fetched the {config.RECRAWL_PER_DAY} oldest pages again: "
+          f"{asyncio.run(crawler.recrawl(conn, config.RECRAWL_PER_DAY))}", flush=True)
+    print(f"New videos: {dailymotion.import_videos(conn, pages=2)}")
 
 
 def cmd_rank(args):
@@ -213,6 +234,9 @@ COMMANDS = {
     "stats": cmd_stats,
     "search": cmd_search,
     "eval": cmd_eval,
+    "embed": cmd_embed,
+    "publish": cmd_publish,
+    "recrawl": cmd_recrawl,
     "beir": cmd_beir,
     "keys": cmd_keys,
     "export": cmd_export,
@@ -238,6 +262,13 @@ def main(argv=None):
             command.add_argument("--forever", action="store_true", help="crawl nonstop and keep finding new sites")
         if name == "eval":
             command.add_argument("--split", choices=["dev", "test"], help="only the dev (tuning) or test queries")
+        if name == "index":
+            command.add_argument("--keywords-only", action="store_true", help="skip vectors (musafir embed later)")
+        if name == "embed":
+            command.add_argument("--minutes", type=int, help="stop after this long (default: embed everything)")
+        if name == "publish":
+            command.add_argument("out", help="the live search database, e.g. data/serve.db (made if missing)")
+            command.add_argument("--ranks", action="store_true", help="also PageRank (after musafir rank)")
         if name == "beir":
             command.add_argument("datasets", nargs="+", help="BEIR datasets, e.g. scifact nfcorpus fiqa")
             command.add_argument("--split", default="test", help="which judgements to score (default: test)")

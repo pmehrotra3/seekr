@@ -55,6 +55,10 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 CREATE INDEX IF NOT EXISTS chunks_doc ON chunks (doc_id);
 
+-- The highest id ever given out per table. SQLite reuses the newest row's id once it is deleted; this stops that,
+-- so "new rows" always means "ids above the last one seen" (the keyword index and `publish` rely on it).
+CREATE TABLE IF NOT EXISTS id_floor (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+
 CREATE TABLE IF NOT EXISTS embeddings (
     chunk_id INTEGER PRIMARY KEY,
     vector   BLOB NOT NULL  -- float32 bytes, length 1.0
@@ -151,6 +155,17 @@ def host_stats(conn):
                   SUM(status = 'blocked') AS blocked
            FROM frontier GROUP BY host ORDER BY host"""
     ).fetchall()
+
+
+def new_ids(conn, table, count=1):
+    """The first of `count` fresh ids for documents or chunks: above every id ever used, even deleted ones."""
+    if not conn.in_transaction:  # hold the write lock from the read to the write: no one else takes these ids
+        conn.execute("BEGIN IMMEDIATE")
+    top = conn.execute(f"SELECT IFNULL(MAX(id), 0) FROM {table}").fetchone()[0]
+    floor = conn.execute("SELECT value FROM id_floor WHERE name = ?", (table,)).fetchone()
+    first = max(top, floor[0] if floor else 0) + 1
+    conn.execute("INSERT OR REPLACE INTO id_floor VALUES (?, ?)", (table, first + count - 1))
+    return first
 
 
 def forget_document(conn, url):

@@ -80,23 +80,27 @@ def content_hash(text):
 def save_document(conn, url, doc):
     """Insert one document and its chunks. Returns 'new', 'duplicate' or 'empty'."""
     if doc is None:
-        conn.execute("INSERT INTO documents (url, word_count, image, video) VALUES (?, 0, '', '')", (url,))
+        conn.execute("INSERT INTO documents (id, url, word_count, image, video) VALUES (?, ?, 0, '', '')",
+                     (db.new_ids(conn, "documents"), url))
         return "empty"
+    doc_id = db.new_ids(conn, "documents")  # first: it takes the write lock before reading anything
     digest = content_hash(doc["text"])
     original = conn.execute(
         "SELECT id FROM documents WHERE content_hash = ? AND duplicate_of IS NULL", (digest,)
     ).fetchone()
-    cur = conn.execute(
-        "INSERT INTO documents (url, title, description, published, language, word_count, content_hash,"
-        " duplicate_of, image, video) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (url, doc["title"], doc["description"], doc["published"], doc["language"],
+    conn.execute(
+        "INSERT INTO documents (id, url, title, description, published, language, word_count, content_hash,"
+        " duplicate_of, image, video) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (doc_id, url, doc["title"], doc["description"], doc["published"], doc["language"],
          len(doc["text"].split()), digest, original["id"] if original else None, doc["image"],
          doc["video"]),
     )
     if original:
         return "duplicate"
-    chunks = [(cur.lastrowid, i, text) for i, text in enumerate(chunk_words(doc["text"]))]
-    conn.executemany("INSERT INTO chunks (doc_id, position, text) VALUES (?, ?, ?)", chunks)
+    texts = chunk_words(doc["text"])
+    first = db.new_ids(conn, "chunks", len(texts))
+    chunks = [(first + i, doc_id, i, text) for i, text in enumerate(texts)]
+    conn.executemany("INSERT INTO chunks (id, doc_id, position, text) VALUES (?, ?, ?, ?)", chunks)
     return "new"
 
 

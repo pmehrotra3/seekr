@@ -1,0 +1,19 @@
+# Keep search up to date nonstop (scripts/keep-fresh.sh), as a user service:
+#   sed "s#/path/to/musafir#$PWD#g" deploy/musafir-keep-fresh.service > ~/.config/systemd/user/musafir-keep-fresh.service
+#   systemctl --user daemon-reload && systemctl --user enable --now musafir-keep-fresh
+# Logs: data/keep-fresh.log
+[Unit]
+Description=Musafir: publish newly crawled pages and vectors to live search, nonstop
+After=network-online.target
+
+[Service]
+WorkingDirectory=/path/to/musafir
+ExecStart=/bin/sh /path/to/musafir/scripts/keep-fresh.sh
+StandardOutput=append:/path/to/musafir/data/keep-fresh.log
+StandardError=append:/path/to/musafir/data/keep-fresh.log
+Nice=5
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=default.target

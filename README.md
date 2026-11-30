@@ -21,7 +21,8 @@ src/musafir/
 ├── __main__.py   the `musafir` command
 ├── config.py     settings
 └── db.py         SQLite storage
-deploy/daily.sh   nightly crawl + index refresh
+deploy/          services, and daily.sh (a full nightly rebuild)
+scripts/keep-fresh.sh   keeps live search up to date, nonstop
 tests/
 ```
 
@@ -88,6 +89,15 @@ removed), re-indexes, ranks and exports. [deploy/daily.sh](deploy/daily.sh) runs
 It also adds each Dailymotion channel's trending and newest videos. Set `MUSAFIR_ARCHIVE_DB` (in `.env`) to a file on
 a big, slow disk and it moves the HTML of indexed pages there: over 90% of the crawl database, never read again.
 `musafir archive FILE --vacuum` does that once by hand and shrinks the crawl database file.
+
+### Keeping search fresh nonstop
+
+[scripts/keep-fresh.sh](scripts/keep-fresh.sh), run as the service in
+[deploy/musafir-keep-fresh.service](deploy/musafir-keep-fresh.service), replaces the nightly rebuild. In a loop it
+extracts newly crawled pages, adds them to the keyword index and publishes them straight into the live database
+(`musafir publish data/serve.db`: only what changed, no restart), then makes vectors for two hours
+(`musafir embed --minutes 120`) and publishes those next round. Once a day it also refetches old pages, archives
+HTML and recomputes PageRank. New pages are searchable within hours instead of after a full rebuild.
 
 To crawl nonstop instead, run `musafir crawl --forever` as the service in
 [deploy/musafir-crawler.service](deploy/musafir-crawler.service) (pinned to four efficiency cores; pauses below

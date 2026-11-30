@@ -140,3 +140,22 @@ def test_dropping_a_document_survives_another_program_writing_meanwhile(tmp_path
     conn.commit()
     assert tried
     assert conn.execute("SELECT count(*) FROM documents").fetchone()[0] == 0
+
+
+def test_ids_of_deleted_documents_and_chunks_are_never_reused(tmp_path):
+    # SQLite gives a new row MAX(id) + 1, so deleting the newest page handed its id to the next one; anything
+    # that copies "rows above the last id seen" (the keyword index, publish) then missed the new page.
+    conn = db.connect(tmp_path / "t.db")
+    doc = {"title": "T", "description": "", "published": "", "language": "en", "text": "words " * 30,
+           "image": "", "video": ""}
+    extract.save_document(conn, "https://x.com/a", doc)
+    extract.save_document(conn, "https://x.com/b", {**doc, "text": "other " * 30})
+    conn.commit()
+    newest = conn.execute("SELECT MAX(id) FROM documents").fetchone()[0]
+    newest_chunk = conn.execute("SELECT MAX(id) FROM chunks").fetchone()[0]
+    db.forget_document(conn, "https://x.com/b")
+    extract.save_document(conn, "https://x.com/c", {**doc, "text": "more " * 30})
+    conn.commit()
+    assert conn.execute("SELECT id FROM documents WHERE url = 'https://x.com/c'").fetchone()[0] > newest
+    assert conn.execute("SELECT MIN(id) FROM chunks WHERE doc_id = (SELECT MAX(id) FROM documents)"
+                        ).fetchone()[0] > newest_chunk
