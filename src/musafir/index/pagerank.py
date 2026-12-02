@@ -1,5 +1,6 @@
 """Authority: PageRank over the links between crawled pages."""
 import json
+from array import array
 
 import numpy as np
 
@@ -7,24 +8,36 @@ SCHEMA = "CREATE TABLE IF NOT EXISTS pagerank (doc_id INTEGER PRIMARY KEY, score
 DAMPING = 0.85  # chance the "random surfer" follows a link instead of jumping to a random page
 
 
-def link_graph(conn):
-    """Return (doc_ids, edges): edges are (from, to) positions in doc_ids, one per linked pair of pages."""
-    rows = conn.execute(
-        """SELECT p.url, p.final_url, p.outlinks, IFNULL(d.duplicate_of, d.id) AS doc_id
-           FROM pages p JOIN documents d ON d.url = p.url"""
-    ).fetchall()
-    doc_of = {}  # any URL we crawled (before or after redirects) -> its document; duplicates -> the original
-    for row in rows:
-        doc_of[row["url"]] = doc_of[row["final_url"]] = row["doc_id"]
-    doc_ids = sorted({row["doc_id"] for row in rows})  # not doc_of.values(): two pages can redirect to one URL
+def link_graph(conn, flush_every=20_000_000):
+    """Return (doc_ids, edges): edges is a (k, 2) array of (from, to) positions in doc_ids, one per linked pair.
+
+    Streams the pages twice (URLs first, then links) and keeps links as numbers, not Python tuples: with millions
+    of pages, loading every page's link list at once took over 24 GB.
+    """
+    pages = "FROM pages p JOIN documents d ON d.url = p.url"
+    doc_of, ids = {}, set()  # any URL we crawled (before or after redirects) -> its document; duplicates -> original
+    for url, final_url, doc_id in conn.execute(f"SELECT p.url, p.final_url, IFNULL(d.duplicate_of, d.id) {pages}"):
+        doc_of[url] = doc_of[final_url] = doc_id
+        ids.add(doc_id)  # not doc_of.values(): two pages can redirect to one URL
+    doc_ids = sorted(ids)
+    del ids
     position = {doc_id: i for i, doc_id in enumerate(doc_ids)}
-    edges = set()
-    for row in rows:
-        source = position[row["doc_id"]]
-        for link in json.loads(row["outlinks"] or "[]"):
-            if link in doc_of and position[doc_of[link]] != source:
-                edges.add((source, position[doc_of[link]]))
-    return doc_ids, sorted(edges)
+    n = len(doc_ids)
+    found, pending = [], array("q")  # each link as one number: from * n + to
+    for doc_id, outlinks in conn.execute(f"SELECT IFNULL(d.duplicate_of, d.id), p.outlinks {pages}"):
+        source = position.get(doc_id)
+        if source is None:  # extracted after the first pass (indexing runs alongside): next time
+            continue
+        for link in json.loads(outlinks or "[]"):
+            target = doc_of.get(link)
+            if target is not None and (target := position[target]) != source:
+                pending.append(source * n + target)
+        if len(pending) >= flush_every:
+            found.append(np.unique(np.frombuffer(pending, dtype=np.int64)))
+            pending = array("q")
+    found.append(np.frombuffer(pending, dtype=np.int64))
+    codes = np.unique(np.concatenate(found))
+    return doc_ids, np.stack([codes // max(n, 1), codes % max(n, 1)], axis=1)
 
 
 def pagerank(n, edges, damping=DAMPING, tolerance=1e-10, max_iterations=100):

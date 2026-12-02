@@ -33,7 +33,7 @@ def test_link_graph_follows_redirects_and_merges_duplicates(tmp_path):
     conn.execute("INSERT INTO documents (id, url, duplicate_of) VALUES (3, 'https://x.com/a-copy', 1)")
     doc_ids, edges = pagerank.link_graph(conn)
     assert doc_ids == [1, 2]
-    assert edges == [(0, 1), (1, 0)]  # a -> b (via redirect) and b -> a (via the duplicate); no self-link
+    assert edges.tolist() == [[0, 1], [1, 0]]  # a -> b (via redirect) and b -> a (via the duplicate); no self-link
 
 
 def test_compute_pagerank_stores_scores(tmp_path):

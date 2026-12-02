@@ -106,6 +106,18 @@ def test_redirected_seed_extends_the_scope(conn):
     assert statuses["https://example.com/docs/6.1/intro/"] == "done"
 
 
+def test_redirect_to_a_malformed_url_skips_the_page(conn):
+    def site(request):
+        if request.url.path == "/bad":
+            return httpx.Response(301, headers={"location": "https:nowhere"})  # used to crash the crawler
+        page = '<a href="/bad">b</a><a href="/ok">o</a>'
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=page)
+
+    asyncio.run(crawler.crawl(["https://example.com/"], conn, transport=httpx.MockTransport(site)))
+    statuses = dict(conn.execute("SELECT url, status FROM frontier").fetchall())
+    assert statuses["https://example.com/ok"] == "done"
+
+
 def test_redirected_seed_scope_survives_a_restart(conn):
     conn.execute("INSERT INTO frontier VALUES ('https://example.com/docs/stable/', 'example.com', 0, 'done')")
     conn.execute("INSERT INTO frontier VALUES ('https://example.com/docs/6.1/x', 'example.com', 1, 'queued')")

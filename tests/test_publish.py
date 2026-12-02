@@ -55,3 +55,24 @@ def test_server_reloads_vectors_only_when_a_publish_finished(tmp_path):
     out.commit()
     engine.refresh()
     assert engine.vectors is before
+
+
+def test_publish_upgrades_an_old_keyword_index_that_cannot_delete(tmp_path):
+    conn = db.connect(tmp_path / "crawl.db")
+    conn.execute(pagerank.SCHEMA)
+    add_page(conn, "https://x.com/old", "cobol mainframe batch jobs")
+    bm25.build_index(conn)
+    serve = tmp_path / "serve.db"
+    publish.publish(conn, serve)
+    out = db.connect(serve)  # make it look like an export from before deletes were allowed
+    out.execute("DROP TABLE chunks_fts")
+    out.execute("CREATE VIRTUAL TABLE chunks_fts USING fts5(title, text, tokenize = 'porter unicode61', content = '')")
+    bm25.build_index(out)
+    out.close()
+    db.forget_document(conn, "https://x.com/old")
+    add_page(conn, "https://x.com/new", "sqlite write ahead logging")
+    bm25.build_index(conn)
+    assert publish.publish(conn, serve)["removed"] == 1  # used to fail: cannot DELETE from contentless fts5
+    engine = ranker.SearchEngine(db.connect(serve))
+    assert engine.search("cobol mainframe", mode="bm25") == []
+    assert [r["url"] for r in engine.search("write ahead logging", mode="bm25")] == ["https://x.com/new"]

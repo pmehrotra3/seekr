@@ -52,7 +52,7 @@ async def load_robots(client, host):
     """Missing robots.txt (4xx) means allow all. Unreachable (5xx, network error) returns None."""
     try:
         resp = await client.get(f"https://{host}/robots.txt")
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL):
         return None
     if resp.status_code >= 500:
         return None
@@ -83,7 +83,7 @@ async def fetch(client, url):
     for attempt in range(config.RETRIES + 1):
         try:
             status, final_url, html = await fetch_once(client, url)
-        except httpx.HTTPError:
+        except (httpx.HTTPError, httpx.InvalidURL):  # InvalidURL: a redirect to a malformed address, like "https:x"
             status, final_url, html = None, url, None
         if status not in RETRY_STATUSES or attempt == config.RETRIES:
             return status, final_url, html

@@ -35,6 +35,21 @@ def drop_documents(out, doc_ids, batch=1000):
         out.commit()
 
 
+def upgrade_keyword_index(out):
+    """Rebuild a keyword index made before it allowed deletes (older exports). One transaction, so the server
+    keeps searching the old index until the new one is complete."""
+    row = out.execute("SELECT sql FROM sqlite_master WHERE name = 'chunks_fts'").fetchone()
+    if not row or "contentless_delete" in row[0]:
+        return False
+    out.execute("BEGIN IMMEDIATE")
+    out.execute("DROP TABLE chunks_fts")
+    out.execute(bm25.FTS_SCHEMA)
+    out.execute("""INSERT INTO chunks_fts (rowid, title, text)
+                   SELECT c.id, d.title, c.text FROM chunks c JOIN documents d ON d.id = c.doc_id""")
+    out.commit()
+    return True
+
+
 def publish(conn, out_path, ranks=False):
     """Copy what changed into out_path (a full export if it doesn't exist yet). Returns counts.
 
@@ -47,6 +62,7 @@ def publish(conn, out_path, ranks=False):
     out = db.connect(out_path)
     out.execute(STATE)
     out.execute(pagerank.SCHEMA)
+    upgrade_keyword_index(out)
     out.executescript(bm25.FTS_SCHEMA)
     if get_state(out, "vectors_version") is None:  # from now on the server reloads only when publish says so,
         set_state(out, "vectors_version", 0)        # never halfway through a publish

@@ -87,21 +87,42 @@ def load_vectors(conn, batch=100_000):
         newest = conn.execute("SELECT IFNULL(MAX(chunk_id), 0) FROM embeddings").fetchone()[0]
         if len(ids) and newest < ids[-1]:  # the database was rebuilt: the snapshot is stale
             ids, matrix = np.zeros(0, np.int64), np.zeros((0, 0), np.float16)
-    new_ids, new_parts = [], []
     last = int(ids[-1]) if len(ids) else 0
+    count = conn.execute("SELECT COUNT(*) FROM embeddings WHERE chunk_id > ?", (last,)).fetchone()[0]
+    if not count:
+        return ids, matrix
+    dim = matrix.shape[1] if len(matrix) else len(conn.execute(
+        "SELECT vector FROM embeddings WHERE chunk_id > ? LIMIT 1", (last,)).fetchone()[0]) // 4
+    # Filled in place (on disk, when there's a snapshot): collecting millions of new vectors and then joining
+    # them needs twice their size in memory.
+    total = len(ids) + count
+    if vec_path:
+        out = np.lib.format.open_memmap(vec_path.with_suffix(".tmp"), "w+", np.float16, (total, dim))
+    else:
+        out = np.empty((total, dim), np.float16)
+    out_ids = np.empty(total, np.int64)
+    filled = len(ids)
+    for start in range(0, filled, batch):
+        out[start : min(start + batch, filled)] = matrix[start : start + batch]
+    out_ids[:filled] = ids
     sql = "SELECT chunk_id, vector FROM embeddings WHERE chunk_id > ? ORDER BY chunk_id LIMIT ?"
-    while rows := conn.execute(sql, (last, batch)).fetchall():
-        new_ids.append(np.array([row[0] for row in rows], np.int64))
-        new_parts.append(np.array([np.frombuffer(row[1], np.float32) for row in rows]).astype(np.float16))
+    while filled < total and (rows := conn.execute(sql, (last, min(batch, total - filled))).fetchall()):
+        out_ids[filled : filled + len(rows)] = [row[0] for row in rows]
+        out[filled : filled + len(rows)] = np.frombuffer(b"".join(row[1] for row in rows), np.float32).reshape(-1, dim)
+        filled += len(rows)
         last = rows[-1][0]
-    if new_parts:
-        ids = np.concatenate([ids, *new_ids])
-        matrix = np.concatenate([matrix, *new_parts]) if len(matrix) else np.concatenate(new_parts)
-        if vec_path:  # write to temporary files, then rename, so a crash never leaves half a snapshot
-            for path, array in ((vec_path, matrix), (id_path, ids)):
-                with open(path.with_suffix(".tmp"), "wb") as f:
-                    np.save(f, array)
-                os.replace(path.with_suffix(".tmp"), path)
+    ids, matrix = out_ids[:filled], out[:filled]
+    if vec_path:  # temporary files, then rename, so a crash never leaves half a snapshot
+        out.flush()
+        del matrix, out
+        with open(id_path.with_suffix(".tmp"), "wb") as f:
+            np.save(f, ids)
+        if filled < total:  # rows vanished while reading (never expected): rewrite at the true size
+            np.save(vec_path.with_suffix(".tmp2"), np.load(vec_path.with_suffix(".tmp"), mmap_mode="r")[:filled])
+            os.replace(vec_path.with_suffix(".tmp2.npy"), vec_path.with_suffix(".tmp"))
+        os.replace(vec_path.with_suffix(".tmp"), vec_path)
+        os.replace(id_path.with_suffix(".tmp"), id_path)
+        matrix = np.load(vec_path, mmap_mode="r")
     return ids, matrix
 
 
