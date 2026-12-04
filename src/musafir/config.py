@@ -20,6 +20,9 @@ CRAWL_ROUND = float(os.environ.get("MUSAFIR_CRAWL_ROUND", "1800"))  # `live` res
 DISCOVER_MIN_LINKS = int(os.environ.get("MUSAFIR_DISCOVER_MIN_LINKS", "3"))  # other sites that must link to a new one
 DISCOVER_PER_ROUND = int(os.environ.get("MUSAFIR_DISCOVER_PER_ROUND", "20"))  # sites checked per `discover`
 DISCOVER_EVERY = float(os.environ.get("MUSAFIR_DISCOVER_EVERY", "21600"))  # `crawl --forever` looks for new sites
+# Stop fetching new pages once this many are searchable (0: no limit). Pages already in still get refreshed.
+# One laptop serves about this many well; past it, memory and disk run out (docs/hardware.md has the numbers).
+MAX_PAGES = int(os.environ.get("MUSAFIR_MAX_PAGES", "10000000"))
 MIN_FREE_GB = float(os.environ.get("MUSAFIR_MIN_FREE_GB", "100"))  # crawling pauses below this much free disk
 CRAWL_DELAY = float(os.environ.get("MUSAFIR_CRAWL_DELAY", "1.0"))  # seconds between requests to one host
 REQUEST_TIMEOUT = float(os.environ.get("MUSAFIR_REQUEST_TIMEOUT", "15"))
@@ -48,6 +51,7 @@ CPU_THREADS = int(os.environ.get("MUSAFIR_CPU_THREADS") or (_CORES if _CORES <= 
 DEVICE = os.environ.get("MUSAFIR_DEVICE", "")  # "", "cuda", "xpu" (Intel Arc), "mps" or "cpu"; "" picks the best one
 
 # Search and relevance scoring
+VECTOR_RESCORE = int(os.environ.get("MUSAFIR_VECTOR_RESCORE", "10000"))  # bit matches scored exactly
 CANDIDATES = int(os.environ.get("MUSAFIR_CANDIDATES", "100"))  # from each of BM25 and vectors
 RERANK_TOP = int(os.environ.get("MUSAFIR_RERANK_TOP", "30"))  # pages the cross-encoder reads per query
 # MiniLM beat BAAI/bge-reranker-base on our eval (MRR 0.733 vs 0.648) and is 3x faster; try either.

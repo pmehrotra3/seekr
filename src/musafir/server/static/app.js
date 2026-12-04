@@ -23,7 +23,7 @@ async function search(query, page, kind = "all") {
   document.body.classList.toggle("searching", query !== "");
   $("home").hidden = query !== "";
   $("results-view").hidden = query === "";
-  document.title = query ? `${query} - Musafir` : "Musafir: search without the noise";
+  document.title = query ? `${query} · musafir` : "Musafir: the web, travelled for you";
   $("results").replaceChildren();
   $("about").replaceChildren();
   $("about").hidden = true;
@@ -34,7 +34,7 @@ async function search(query, page, kind = "all") {
     tab.classList.toggle("active", tab.dataset.kind === kind);
   });
   if (!query) return;
-  $("status").textContent = "Searching…";
+  $("status").textContent = "searching…";
   try {
     const offset = kind === "images" ? 0 : (page - 1) * PAGE_SIZE;
     const response = await fetch(`/ui/search?q=${encodeURIComponent(query)}&offset=${offset}&kind=${kind}`);
@@ -56,12 +56,12 @@ const NOTHING = {
 function showResults(data, page, kind) {
   const first = kind === "images" ? 1 : (page - 1) * PAGE_SIZE + 1;
   $("status").textContent = data.results.length
-    ? `Results ${first}–${first + data.results.length - 1} · ${(data.took_ms / 1000).toFixed(2)} seconds`
+    ? `results ${first}–${first + data.results.length - 1} · ${(data.took_ms / 1000).toFixed(2)}s`
     : NOTHING[kind];
   const render = { all: resultItem, images: imageItem, videos: videoItem, news: resultItem }[kind];
   $("results").append(...data.results.map(render));
   if (data.about) showAbout(data.about);
-  $("page-label").textContent = `Page ${page}`;
+  $("page-label").textContent = `page ${page}`;
   $("prev").disabled = page === 1;
   $("next").disabled = kind === "images" || data.results.length < PAGE_SIZE || page * PAGE_SIZE >= MAX_RESULTS;
   $("pager").hidden = $("prev").disabled && $("next").disabled;
@@ -215,24 +215,21 @@ $("key-form").addEventListener("submit", async (event) => {
 $("copy").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText($("key").textContent);
-    $("copy").textContent = "Copied";
+    $("copy").textContent = "copied";
   } catch (error) {
     getSelection().selectAllChildren($("key")); // clipboard blocked: select it so it can be copied by hand
   }
 });
 
-// Dark mode: follow the system setting until the visitor picks one.
-const root = document.documentElement;
-try {
-  const saved = localStorage.getItem("musafir-theme");
-  if (saved) root.dataset.theme = saved;
-} catch (error) {} // storage can be blocked (private mode); the page still works
-document.querySelector(".theme").addEventListener("click", () => {
-  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  root.dataset.theme = dark ? "light" : "dark";
-  try {
-    localStorage.setItem("musafir-theme", root.dataset.theme);
-  } catch (error) {}
-});
+// Live counts under the search box: how big the index is right now.
+fetch("/ui/stats")
+  .then((response) => (response.ok ? response.json() : null))
+  .then((stats) => {
+    if (!stats) return;
+    const number = new Intl.NumberFormat("en");
+    $("live-text").textContent = `live · ${number.format(stats.pages)} pages · ${number.format(stats.vectors)} vectors`;
+    $("live").hidden = false;
+  })
+  .catch(() => {}); // the counts are a nicety: the page works without them
 
 search(here().query, here().page, here().kind);

@@ -82,3 +82,8 @@ def test_keys_live_apart_from_the_index(tmp_path):
     index = db.connect(tmp_path / "serve.db")
     assert "api_keys" not in {row[0] for row in index.execute("SELECT name FROM sqlite_master")}
     assert api.keys_db(tmp_path / "keys.db").execute("SELECT COUNT(*) FROM api_keys").fetchone()[0] == 1 and key
+
+
+def test_landing_page_shows_live_index_size(client):
+    stats = client.get("/ui/stats").json()
+    assert stats["pages"] > 0 and stats["vectors"] > 0

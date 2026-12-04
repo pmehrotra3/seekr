@@ -3,112 +3,136 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Musafir: search without the noise</title>
-  <meta name="description" content="An independent search engine that travels the web for you and your AI. No ads, no cookies, and a free developer API.">
-  <meta property="og:title" content="Musafir: search without the noise">
-  <meta property="og:description" content="An independent search engine that travels the web for you and your AI. No ads, no cookies, and a free developer API.">
+  <title>Musafir: the web, travelled for you</title>
+  <meta name="description" content="An independent search engine built from scratch on one laptop. Keywords plus meaning, a neural reranker, no ads, no tracking, and a free API.">
+  <meta property="og:title" content="Musafir: the web, travelled for you">
+  <meta property="og:description" content="An independent search engine built from scratch on one laptop. No ads, no tracking, and a free API.">
   <meta property="og:type" content="website">
-  <meta name="theme-color" content="#c2410c">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 1l4.2 10.8L31 16l-10.8 4.2L16 31l-4.2-10.8L1 16l10.8-4.2z' fill='%23c2410c'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23fff' stroke-width='1.8'/%3E%3Cpath d='M4 16h24' stroke='%23fff' stroke-width='1.8'/%3E%3Ccircle cx='23.1' cy='8.9' r='2.4' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css?v=VERSION">
 </head>
 <body>
+  <!-- The mark: a circle (the world), the horizon, and a traveller on the way. Drawn once, used everywhere. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="mark" viewBox="0 0 32 32">
+      <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.6"/>
+      <path d="M1 16h30" stroke="currentColor" stroke-width="1.6"/>
+      <circle cx="25.2" cy="6.8" r="2.6" fill="currentColor"/>
+    </symbol>
+  </svg>
+
   <header class="bar">
-    <a class="logo" href="/" aria-label="Musafir home">Musa<span>fir</span></a>
+    <a class="logo" href="/" aria-label="Musafir home"><svg class="mark"><use href="#mark"/></svg><span>musafir</span></a>
     <form class="search" role="search">
-      <input name="q" type="search" placeholder="Search" autocomplete="off" aria-label="Search">
-      <button type="submit" aria-label="Search">Search</button>
+      <input name="q" type="search" placeholder="search" autocomplete="off" aria-label="Search">
+      <button type="submit" aria-label="Search">→</button>
     </form>
     <nav>
-      <a href="/#api">API</a>
-      <button class="theme" type="button" aria-label="Switch light or dark mode">◐</button>
+      <a href="/#how">how</a>
+      <a href="/#api">api</a>
+      <a href="https://github.com/pmehrotra3/seekr">github</a>
     </nav>
   </header>
 
   <main id="home">
     <section class="hero">
-      <h1 class="logo big">Musa<span>fir</span></h1>
-      <p class="tagline">Musafir travels the web, so you don&rsquo;t have to. No ads, no cookies.</p>
-      <form class="search" role="search">
-        <input name="q" type="search" placeholder="Ask anything…" autocomplete="off" autofocus aria-label="Search">
-        <button type="submit">Search</button>
+      <svg class="mark big" aria-hidden="true"><use href="#mark"/></svg>
+      <h1 class="wordmark">musafir</h1>
+      <p class="tagline">the web, travelled for you. no ads. no tracking.</p>
+      <form class="search big" role="search">
+        <input name="q" type="search" placeholder="ask anything" autocomplete="off" autofocus aria-label="Search">
+        <button type="submit" aria-label="Search">→</button>
       </form>
-      <p class="try">Try
+      <p class="try">
         <a href="/?q=how+do+black+holes+form">how do black holes form</a>
-        <a href="/?q=banana+bread+recipe">banana bread recipe</a>
-        <a href="/?q=yosemite+national+park">Yosemite National Park</a>
+        <a href="/?q=supreme+court+of+india">supreme court of india</a>
+        <a href="/?q=python+asyncio+event+loop">python asyncio event loop</a>
       </p>
+      <p class="live" id="live" hidden><span class="dot"></span><span id="live-text"></span></p>
     </section>
 
-    <section class="features">
-      <div class="card">
-        <h2>Finds what you mean</h2>
-        <p>Musafir matches your words and their meaning, then a neural model reads each result against your question
-          before ranking it.</p>
-      </div>
-      <div class="card">
-        <h2>No ads, no cookies</h2>
-        <p>There is nothing to sell. The only thing this page saves is your light or dark mode choice, in your own
-          browser.</p>
-      </div>
-      <div class="card">
-        <h2>Trusted sources</h2>
-        <p>News, science, health, history, travel, food, how-to and reference sites, crawled politely and indexed
-          from scratch.</p>
+    <section id="how" class="section">
+      <p class="label">01 / how it works</p>
+      <h2>A whole search engine, from scratch, on one laptop.</h2>
+      <ol class="pipeline">
+        <li><span>crawl</span><small>polite, robots.txt honoured</small></li>
+        <li><span>extract</span><small>main text, no menus or ads</small></li>
+        <li><span>index</span><small>keywords + meaning vectors</small></li>
+        <li><span>rank</span><small>blend, links, neural reranker</small></li>
+        <li><span>answer</span><small>for you, or your AI</small></li>
+      </ol>
+      <div class="grid">
+        <div>
+          <h3>Finds what you mean</h3>
+          <p>Every page is indexed twice: by its words and by its meaning. A neural model then reads the best
+            results against your question before ranking them.</p>
+        </div>
+        <div>
+          <h3>Nothing to sell</h3>
+          <p>No ads, no cookies, no profile of you. This page stores nothing in your browser.</p>
+        </div>
+        <div>
+          <h3>Measured, not guessed</h3>
+          <p>Every ranking change is scored on public benchmarks (BEIR) and our own web queries before it ships.</p>
+        </div>
       </div>
     </section>
 
-    <section id="api" class="api">
-      <h2>Free developer API</h2>
-      <p>Put Musafir's results in your own app. Get a key instantly: no account, no email.</p>
+    <section id="api" class="section">
+      <p class="label">02 / api</p>
+      <h2>Search for your app or AI agent. Free.</h2>
+      <p class="lead">Get a key instantly: no account, no email.</p>
       <form id="key-form" class="key-form">
-        <input name="name" maxlength="80" placeholder="What are you building? (optional)" aria-label="What are you building?">
-        <button type="submit">Get a free API key</button>
+        <input name="name" maxlength="80" placeholder="what are you building? (optional)" aria-label="What are you building?">
+        <button type="submit">get a key</button>
       </form>
       <div id="key-box" class="key-box" hidden>
         <p>Your key. Copy it now: it is shown only once.</p>
-        <div class="key-row"><code id="key"></code><button id="copy" type="button">Copy</button></div>
+        <div class="key-row"><code id="key"></code><button id="copy" type="button">copy</button></div>
       </div>
       <p id="key-status" class="key-status" aria-live="polite"></p>
       <pre><code id="example">curl -H "Authorization: Bearer YOUR_KEY" \
   "https://seekr.pranavmehrotra.com/api/v1/search?q=black+holes&amp;limit=3"</code></pre>
       <ul class="facts">
-        <li>JSON results with title, link, snippet, image and ranking signals</li>
-        <li>60 requests per minute per key</li>
-        <li><a href="/docs">Full API reference</a></li>
+        <li>JSON: title, link, snippet, image and ranking signals</li>
+        <li>60 requests a minute per key</li>
+        <li><a href="/docs">full reference →</a></li>
       </ul>
     </section>
 
-    <section class="about">
-      <h2>About</h2>
-      <p>Musafir is an independent project by <a href="https://pranavmehrotra.com">Pranav Mehrotra</a>. The crawler,
-        index and ranking are built from scratch and run on one machine. The code is
-        <a href="https://github.com/pmehrotra3/seekr">open source</a>.</p>
+    <section class="section about">
+      <p class="label">03 / about</p>
+      <p><em>Musafir</em> means traveller. It's an independent project by
+        <a href="https://pranavmehrotra.com">Pranav Mehrotra</a>: the crawler, index and ranking are all built from
+        scratch, and the code is <a href="https://github.com/pmehrotra3/seekr">open source</a>.</p>
     </section>
   </main>
 
   <main id="results-view" hidden>
     <nav class="tabs" aria-label="Result type">
-      <a data-kind="all" href="#">All</a>
-      <a data-kind="images" href="#">Images</a>
-      <a data-kind="videos" href="#">Videos</a>
-      <a data-kind="news" href="#">News</a>
+      <a data-kind="all" href="#">all</a>
+      <a data-kind="images" href="#">images</a>
+      <a data-kind="videos" href="#">videos</a>
+      <a data-kind="news" href="#">news</a>
     </nav>
     <div class="results-column">
       <p id="status" class="status" aria-live="polite"></p>
       <ol id="results" class="results"></ol>
       <nav id="pager" class="pager" hidden>
-        <button id="prev" type="button">← Previous</button>
+        <button id="prev" type="button">← prev</button>
         <span id="page-label"></span>
-        <button id="next" type="button">Next →</button>
+        <button id="next" type="button">next →</button>
       </nav>
     </div>
     <aside id="about" class="about-panel" hidden></aside>
   </main>
 
   <footer>
-    <a href="/#api">API</a> · <a href="/docs">API reference</a> ·
-    <a href="https://github.com/pmehrotra3/seekr">GitHub</a> · <a href="https://pranavmehrotra.com">Pranav Mehrotra</a>
+    <span>musafir</span>
+    <span><a href="/#api">api</a> · <a href="/docs">reference</a> · <a href="https://github.com/pmehrotra3/seekr">github</a>
+      · <a href="https://pranavmehrotra.com">pranav mehrotra</a></span>
   </footer>
   <script src="/app.js?v=VERSION"></script>
 </body>

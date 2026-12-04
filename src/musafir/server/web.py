@@ -1,5 +1,6 @@
 """The search website: the files in static/, a key-less search endpoint and free API key signup."""
 import hashlib
+import time
 from typing import Literal
 
 from fastapi import HTTPException, Query, Request
@@ -7,7 +8,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from musafir import config
+from musafir import config, db
 from musafir.server import api
 
 
@@ -33,6 +34,19 @@ def create_site(db_path=None, keys_path=None):
             raise HTTPException(429, "Too many searches. Wait a minute and try again.", headers={"Retry-After": "60"})
         limit = 30 if kind == "images" else 10  # an image grid shows more at once
         return await api.search_pages(request, q=q, limit=limit, offset=offset, site=None, kind=kind, key=None)
+
+    @app.get("/ui/stats", include_in_schema=False)
+    def ui_stats(request: Request):
+        """Index size for the landing page. Counting millions of rows takes a second, so it's counted hourly."""
+        state = request.app.state
+        cached = getattr(state, "ui_stats", None)
+        if cached is None or time.monotonic() - cached[0] > 3600:
+            conn = db.connect(db_path)  # its own connection: this runs in a worker thread
+            pages = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            conn.close()
+            counts = {"pages": pages, "vectors": len(state.engine.vectors.chunk_ids)}
+            cached = state.ui_stats = (time.monotonic(), counts)
+        return cached[1]
 
     @app.post("/ui/keys", include_in_schema=False)
     async def ui_create_key(request: Request, body: KeyRequest):

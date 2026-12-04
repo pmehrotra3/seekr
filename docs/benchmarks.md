@@ -24,6 +24,22 @@ nDCG@10 on test splits.
 
 For reference, published BM25: SciFact 0.665, NFCorpus 0.325, FiQA 0.236, SciDocs 0.158.
 
+## Vectors as bits (2026-12-04)
+
+Search keeps one bit per dimension in memory (is it above zero?), finds the closest chunks by Hamming distance,
+then scores the best `MUSAFIR_VECTOR_RESCORE` exactly with the full vectors read from disk. Measured on all 21.5M
+live vectors, 50 web queries, against an exact search over every vector:
+
+| Rescored exactly | Same top 10 | Same top 100 | Time per query (1 core) |
+|---|---|---|---|
+| 2,000 | 99.8% | 95.5% | 604 ms |
+| 5,000 | 100% | 98.4% | 753 ms |
+| **10,000 (default)** | **100%** | **99.4%** | 617 ms |
+| 20,000 | 100% | 99.8% | 752 ms |
+
+Memory: 1.03 GB of bits, against 16.7 GB for the float16 matrix (and twice that while reloading). Split over 3
+cores the bit comparison takes about 0.35 s.
+
 ## Tried
 
 | Change | Result | Decision |

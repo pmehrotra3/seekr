@@ -84,6 +84,13 @@ def cmd_discover(args):
         print(f"  new site to crawl: {seed}")
 
 
+def page_limit_reached(conn):
+    """True once MAX_PAGES pages are searchable: from then on only refresh the pages we have."""
+    if not config.MAX_PAGES:
+        return False
+    return conn.execute(f"SELECT COUNT(*) FROM documents d WHERE {export.KEEP}").fetchone()[0] >= config.MAX_PAGES
+
+
 def crawl_forever(discover_every=None):
     """Crawl in rounds of CRAWL_ROUND seconds, so each round also crawls the sites discovered meanwhile.
 
@@ -97,6 +104,10 @@ def crawl_forever(discover_every=None):
                 time.sleep(config.LIVE_INTERVAL)
                 continue
             conn = db.connect()
+            if page_limit_reached(conn):
+                log.info("%d pages searchable (MUSAFIR_MAX_PAGES): no new pages, only refreshing", config.MAX_PAGES)
+                time.sleep(config.LIVE_INTERVAL)
+                continue
             before = conn.execute("SELECT MAX(rowid) FROM pages").fetchone()[0]  # COUNT(*) would read every page
             seeds = config.read_seeds() + discover.found_seeds(conn)
             asyncio.run(crawler.crawl(seeds, conn, until=time.monotonic() + config.CRAWL_ROUND))
@@ -184,8 +195,11 @@ def cmd_daily(args):
     """One day's work within the limits in config: new pages, refreshed pages, index, rank, export for the server."""
     conn = db.connect()
     seeds = config.read_seeds() + discover.found_seeds(conn)
-    print(f"Crawling up to {config.NEW_PAGES_PER_DAY} new pages:")
-    asyncio.run(crawler.crawl(seeds, conn, budget=config.NEW_PAGES_PER_DAY))
+    if page_limit_reached(conn):
+        print(f"{config.MAX_PAGES} pages searchable (MUSAFIR_MAX_PAGES): no new pages today")
+    else:
+        print(f"Crawling up to {config.NEW_PAGES_PER_DAY} new pages:")
+        asyncio.run(crawler.crawl(seeds, conn, budget=config.NEW_PAGES_PER_DAY))
     counts = asyncio.run(crawler.recrawl(conn, config.RECRAWL_PER_DAY))
     print(f"Fetched the {config.RECRAWL_PER_DAY} oldest pages again: {counts}")
     print(f"New videos: {dailymotion.import_videos(conn, pages=2)}")  # each channel's trending and newest
@@ -193,8 +207,8 @@ def cmd_daily(args):
     if config.ARCHIVE_DB and Path(config.ARCHIVE_DB).parent.is_dir():  # skipped while the archive disk is unplugged
         print(f"Archived the HTML of {db.archive_pages(conn, config.ARCHIVE_DB)} indexed pages to {config.ARCHIVE_DB}")
     cmd_rank(args)
-    for suffix in ("", ".ids.npy", ".vectors.npy"):  # the previous run's staging copy
-        Path(f"{args.out}{suffix}").unlink(missing_ok=True)
+    for path in [Path(args.out), *embed.Snapshot(args.out).files()]:  # the previous run's staging copy
+        path.unlink(missing_ok=True)
     cmd_export(args)
 
 

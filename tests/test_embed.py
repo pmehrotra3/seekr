@@ -68,12 +68,12 @@ def add_vectors(conn, vectors):
 def test_snapshot_reads_only_new_vectors(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     add_vectors(conn, {1: [1.0, 0.0], 2: [0.0, 1.0]})
-    ids, matrix = embed.load_vectors(conn)
+    ids, matrix, bits = embed.load_vectors(conn)
     assert list(ids) == [1, 2] and matrix.dtype == np.float16
-    assert (tmp_path / "t.db.vectors.npy").exists()
+    assert (tmp_path / "t.db.vectors.f16").exists()
     conn.execute("UPDATE embeddings SET vector = ? WHERE chunk_id = 1", (np.array([9.0, 9.0], np.float32).tobytes(),))
     add_vectors(conn, {3: [0.6, 0.8]})
-    ids, matrix = embed.load_vectors(conn)
+    ids, matrix, bits = embed.load_vectors(conn)
     assert list(ids) == [1, 2, 3]
     assert matrix[0].tolist() == [1.0, 0.0]  # row 1 came from the snapshot, not from SQLite
     assert np.allclose(matrix[2], [0.6, 0.8], atol=1e-3)
@@ -85,7 +85,7 @@ def test_stale_snapshot_is_rebuilt(tmp_path):
     embed.load_vectors(conn)
     conn.execute("DELETE FROM embeddings")
     add_vectors(conn, {1: [0.0, 1.0]})
-    ids, matrix = embed.load_vectors(conn)
+    ids, matrix, bits = embed.load_vectors(conn)
     assert list(ids) == [1] and matrix[0].tolist() == [0.0, 1.0]
 
 
@@ -96,3 +96,48 @@ def test_cpu_threads_leave_room_on_big_hybrid_cpus():
 
     assert 1 <= config.CPU_THREADS <= (os.cpu_count() or 1)
     assert torch.get_num_threads() == config.CPU_THREADS
+
+
+def test_snapshot_appends_new_vectors_without_rewriting(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    add_vectors(conn, {1: [1.0, 0.0], 2: [0.0, 1.0]})
+    assert embed.sync_snapshot(conn) == 2
+    vectors = tmp_path / "t.db.vectors.f16"
+    inode = vectors.stat().st_ino
+    add_vectors(conn, {3: [0.6, 0.8]})
+    assert embed.sync_snapshot(conn) == 1  # only the new one
+    assert embed.sync_snapshot(conn) == 0
+    assert vectors.stat().st_ino == inode and vectors.stat().st_size == 3 * 2 * 2  # same file, appended to
+
+
+def test_snapshot_drops_a_half_written_row(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    add_vectors(conn, {1: [1.0, 0.0]})
+    embed.sync_snapshot(conn)
+    with open(tmp_path / "t.db.vectors.f16", "ab") as file:  # a crash after writing vectors, before their ids
+        file.write(b"\x00" * 3)
+    add_vectors(conn, {2: [0.0, 1.0]})
+    ids, matrix, bits = embed.load_vectors(conn)
+    assert list(ids) == [1, 2] and matrix.tolist() == [[1.0, 0.0], [0.0, 1.0]]
+
+
+def test_bit_search_then_rescoring_finds_the_true_nearest(tmp_path, monkeypatch):
+    from musafir import config
+
+    rng = np.random.default_rng(0)
+    vectors = rng.normal(size=(5000, 384)).astype(np.float32)
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    conn = db.connect(tmp_path / "t.db")
+    conn.executemany("INSERT INTO embeddings VALUES (?, ?)", [(i + 1, v.tobytes()) for i, v in enumerate(vectors)])
+    conn.commit()
+    monkeypatch.setattr(config, "VECTOR_RESCORE", 500)  # a tenth of the chunks get an exact score
+    index = embed.VectorIndex(conn)
+    found = 0
+    for source, query in enumerate(vectors[:20] + 0.03 * rng.normal(size=(20, 384)).astype(np.float32), start=1):
+        query /= np.linalg.norm(query)
+        exact = set((np.argsort(-(vectors @ query))[:10] + 1).tolist())
+        results = index.search(query, k=10)
+        assert results[0][0] == source  # the near copy always comes first, with its exact score
+        assert abs(results[0][1] - float(vectors[source - 1] @ query)) < 1e-2
+        found += len(exact & {chunk_id for chunk_id, _ in results})
+    assert found / 200 > 0.8  # random vectors are the hardest case; real embeddings: measured in docs/benchmarks.md

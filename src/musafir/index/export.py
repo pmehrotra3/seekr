@@ -33,7 +33,7 @@ def export(conn, out_path):
     out.commit()
     out.execute("DETACH DATABASE src")
     bm25.build_index(out)
-    embed.load_vectors(out)  # writes the vector snapshot next to the new database
+    embed.sync_snapshot(out)  # writes the vector snapshot next to the new database
     counts = {table: out.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
               for table in ("documents", "chunks", "embeddings", "pagerank", "sites")}
     out.execute("VACUUM")

@@ -12,4 +12,5 @@ services:
       MUSAFIR_LOG_LEVEL: INFO
       MUSAFIR_CPU_THREADS: ${MUSAFIR_SERVE_THREADS:-}  # fewer threads stay fast when other work fills the CPU
     cpu_shares: 4096  # under load, searches get the CPU before other containers (default weight 1024)
+    mem_limit: 8g  # a ceiling: vectors as bits (~1 GB at 10M pages), models and caches fit well within it
     restart: unless-stopped

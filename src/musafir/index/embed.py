@@ -1,6 +1,9 @@
 """Embeddings: turn text into vectors on the GPU, and find the nearest vectors fast."""
+import fcntl
+import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -68,82 +71,144 @@ def embed_chunks(conn, batch_size=1024, until=None):
     return total
 
 
-def snapshot_paths(conn):
-    """Vector snapshot files next to the database file (None for an in-memory database)."""
-    path = conn.execute("PRAGMA database_list").fetchone()[2]
-    return (Path(path + ".vectors.npy"), Path(path + ".ids.npy")) if path else (None, None)
+class Snapshot:
+    """Vector files kept next to a database, so the server never reads millions of vectors out of SQLite:
 
+    NAME.ids.i64     chunk ids, in order (int64)
+    NAME.vectors.f16 their vectors (float16, `dim` per row): read from disk only to rescore the best matches
+    NAME.bits.u64    one bit per dimension (is it > 0?), packed: the only part search keeps in memory
+    NAME.vectors.json  {"dim": ...}
 
-def load_vectors(conn, batch=100_000):
-    """(chunk ids, float16 matrix) for every embedding.
-
-    Reading 2M vectors out of SQLite takes minutes, so a snapshot is kept next to the database and only the
-    rows added since (chunk ids only grow) are read from SQLite.
+    Append-only: a publish adds only its new vectors (rewriting 17 GB every half hour wore out the disk). The ids
+    are written last, so a reader that goes by them never sees half a row.
     """
-    vec_path, id_path = snapshot_paths(conn)
-    ids, matrix = np.zeros(0, np.int64), np.zeros((0, 0), np.float16)
-    if vec_path and vec_path.exists() and id_path.exists():
-        ids, matrix = np.load(id_path), np.load(vec_path, mmap_mode="r")
+
+    def __init__(self, db_path):
+        self.vectors, self.ids, self.bits = (Path(db_path + suffix) for suffix in (".vectors.f16", ".ids.i64",
+                                                                                   ".bits.u64"))
+        self.meta, self.lock_path = Path(db_path + ".vectors.json"), Path(db_path + ".vectors.lock")
+
+    def files(self):
+        return [self.vectors, self.ids, self.bits, self.meta]
+
+    def lock(self, exclusive):
+        """Writers (publish, export) one at a time; readers (the server) wait while a writer rebuilds."""
+        file = open(self.lock_path, "a")  # noqa: SIM115 (closed by the caller's `with`)
+        fcntl.flock(file, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        return file
+
+    def dim(self):
+        return json.loads(self.meta.read_text())["dim"] if self.meta.exists() else None
+
+
+def snapshot_paths(conn):
+    """The Snapshot next to this database (None for an in-memory database)."""
+    path = conn.execute("PRAGMA database_list").fetchone()[2]
+    return Snapshot(path) if path else None
+
+
+def sign_bits(vectors):
+    """(rows, dim) floats -> (rows, ceil(dim / 64)) uint64: bit i says whether dimension i is above zero."""
+    rows, dim = vectors.shape
+    packed = np.packbits(vectors > 0, axis=1)
+    padded = np.zeros((rows, -(-dim // 64) * 8), np.uint8)
+    padded[:, : packed.shape[1]] = packed
+    return padded.view(np.uint64)
+
+
+def sync_snapshot(conn, batch=100_000):
+    """Append the vectors added to SQLite since the snapshot was last brought up to date. Returns how many."""
+    snap = snapshot_paths(conn)
+    with snap.lock(exclusive=True):
+        ids = np.fromfile(snap.ids, np.int64) if snap.ids.exists() else np.zeros(0, np.int64)
         newest = conn.execute("SELECT IFNULL(MAX(chunk_id), 0) FROM embeddings").fetchone()[0]
-        if len(ids) and newest < ids[-1]:  # the database was rebuilt: the snapshot is stale
-            ids, matrix = np.zeros(0, np.int64), np.zeros((0, 0), np.float16)
-    last = int(ids[-1]) if len(ids) else 0
-    count = conn.execute("SELECT COUNT(*) FROM embeddings WHERE chunk_id > ?", (last,)).fetchone()[0]
-    if not count:
-        return ids, matrix
-    dim = matrix.shape[1] if len(matrix) else len(conn.execute(
-        "SELECT vector FROM embeddings WHERE chunk_id > ? LIMIT 1", (last,)).fetchone()[0]) // 4
-    # Filled in place (on disk, when there's a snapshot): collecting millions of new vectors and then joining
-    # them needs twice their size in memory.
-    total = len(ids) + count
-    if vec_path:
-        out = np.lib.format.open_memmap(vec_path.with_suffix(".tmp"), "w+", np.float16, (total, dim))
-    else:
-        out = np.empty((total, dim), np.float16)
-    out_ids = np.empty(total, np.int64)
-    filled = len(ids)
-    for start in range(0, filled, batch):
-        out[start : min(start + batch, filled)] = matrix[start : start + batch]
-    out_ids[:filled] = ids
-    sql = "SELECT chunk_id, vector FROM embeddings WHERE chunk_id > ? ORDER BY chunk_id LIMIT ?"
-    while filled < total and (rows := conn.execute(sql, (last, min(batch, total - filled))).fetchall()):
-        out_ids[filled : filled + len(rows)] = [row[0] for row in rows]
-        out[filled : filled + len(rows)] = np.frombuffer(b"".join(row[1] for row in rows), np.float32).reshape(-1, dim)
-        filled += len(rows)
-        last = rows[-1][0]
-    ids, matrix = out_ids[:filled], out[:filled]
-    if vec_path:  # temporary files, then rename, so a crash never leaves half a snapshot
-        out.flush()
-        del matrix, out
-        with open(id_path.with_suffix(".tmp"), "wb") as f:
-            np.save(f, ids)
-        if filled < total:  # rows vanished while reading (never expected): rewrite at the true size
-            np.save(vec_path.with_suffix(".tmp2"), np.load(vec_path.with_suffix(".tmp"), mmap_mode="r")[:filled])
-            os.replace(vec_path.with_suffix(".tmp2.npy"), vec_path.with_suffix(".tmp"))
-        os.replace(vec_path.with_suffix(".tmp"), vec_path)
-        os.replace(id_path.with_suffix(".tmp"), id_path)
-        matrix = np.load(vec_path, mmap_mode="r")
-    return ids, matrix
+        dim = snap.dim()
+        if len(ids) and (newest < ids[-1] or dim is None):  # the database was rebuilt: start again
+            ids = np.zeros(0, np.int64)
+        if not len(ids):
+            for path in snap.files():
+                path.unlink(missing_ok=True)
+            first = conn.execute("SELECT vector FROM embeddings ORDER BY chunk_id LIMIT 1").fetchone()
+            if first is None:
+                return 0
+            dim = len(first[0]) // 4
+            snap.meta.write_text(json.dumps({"dim": dim}))
+        words = -(-dim // 64)
+        for path, row_bytes in ((snap.vectors, dim * 2), (snap.bits, words * 8)):  # drop what a crash left after
+            path.touch()                                                           # the last complete row
+            if path.stat().st_size > len(ids) * row_bytes:
+                os.truncate(path, len(ids) * row_bytes)
+        last, total = (int(ids[-1]) if len(ids) else 0), 0
+        sql = "SELECT chunk_id, vector FROM embeddings WHERE chunk_id > ? ORDER BY chunk_id LIMIT ?"
+        with open(snap.vectors, "ab") as vec_file, open(snap.bits, "ab") as bit_file, open(snap.ids, "ab") as id_file:
+            while rows := conn.execute(sql, (last, batch)).fetchall():
+                matrix = np.frombuffer(b"".join(row[1] for row in rows), np.float32).reshape(-1, dim)
+                vec_file.write(matrix.astype(np.float16).tobytes())
+                bit_file.write(sign_bits(matrix).tobytes())
+                vec_file.flush()
+                bit_file.flush()
+                id_file.write(np.array([row[0] for row in rows], np.int64).tobytes())  # last: the rows are complete
+                id_file.flush()
+                last, total = rows[-1][0], total + len(rows)
+        return total
+
+
+def load_vectors(conn):
+    """(chunk ids, float16 matrix, packed sign bits) for every embedding. The matrix stays on disk (memory-mapped)
+    when the database is a file: only the bits are read into memory."""
+    snap = snapshot_paths(conn)
+    if snap is None:  # an in-memory database: no files, read everything
+        rows = conn.execute("SELECT chunk_id, vector FROM embeddings ORDER BY chunk_id").fetchall()
+        matrix = np.array([np.frombuffer(row[1], np.float32) for row in rows]).reshape(len(rows), -1)
+        return np.array([row[0] for row in rows], np.int64), matrix.astype(np.float16), sign_bits(matrix)
+    sync_snapshot(conn)
+    with snap.lock(exclusive=False):
+        ids = np.fromfile(snap.ids, np.int64) if snap.ids.exists() else np.zeros(0, np.int64)
+        if not len(ids):
+            return ids, np.zeros((0, 0), np.float16), np.zeros((0, 1), np.uint64)
+        dim = snap.dim()
+        words = -(-dim // 64)
+        bits = np.fromfile(snap.bits, np.uint64, count=len(ids) * words).reshape(len(ids), words)
+        matrix = np.memmap(snap.vectors, np.float16, "r", shape=(len(ids), dim))
+    return ids, matrix, bits
+
+
+_threads = None
+
+
+def _pool():
+    global _threads
+    if _threads is None:
+        _threads = ThreadPoolExecutor(config.CPU_THREADS)
+    return _threads
 
 
 class VectorIndex:
-    """All chunk vectors in one matrix on the GPU. Search = one matrix multiplication."""
+    """Nearest vectors in two steps, so 20M+ vectors fit in about 1 GB of memory:
+
+    1. compare the query's sign bits with every chunk's (Hamming distance: XOR and count, very fast) and keep the
+       closest RESCORE chunks;
+    2. score just those exactly, with their full vectors read from the file on disk.
+    """
 
     def __init__(self, conn):
-        self.chunk_ids, matrix = load_vectors(conn)
-        device = best_device()
-        # float16 everywhere: a quarter of float32's memory (16M chunks: 6 GB, not 25 GB), and on modern CPUs just
-        # as fast (measured 736 vs 744 ms for 16M chunks on 3 threads).
-        dtype = torch.float16
-        # np.array: a writable copy of the memory-mapped snapshot (torch warns about read-only arrays)
-        self.matrix = torch.from_numpy(np.array(matrix)).to(device=device, dtype=dtype)
+        self.chunk_ids, self.matrix, self.bits = load_vectors(conn)
 
-    def search(self, query_vector, k=100):
+    def search(self, query_vector, k=100, block=1 << 20):
         """Return [(chunk_id, cosine similarity)], best first."""
         if not len(self.chunk_ids):
             return []
-        query = torch.from_numpy(query_vector).to(device=self.matrix.device, dtype=self.matrix.dtype)
-        scores = self.matrix @ query  # vectors have length 1, so dot product = cosine similarity
-        top = torch.topk(scores, min(k, len(self.chunk_ids)))
-        hits = zip(top.values.tolist(), top.indices.tolist(), strict=True)
-        return [(int(self.chunk_ids[i]), score) for score, i in hits]
+        query = np.asarray(query_vector, np.float32)
+        query_bits = sign_bits(query[None, :])[0]
+        distance = np.empty(len(self.bits), np.uint16)
+
+        def count(start):  # numpy lets go of the GIL here, so blocks run on several cores at once
+            part = self.bits[start : start + block]
+            np.bitwise_count(part ^ query_bits).sum(axis=1, dtype=np.uint16, out=distance[start : start + block])
+
+        list(_pool().map(count, range(0, len(self.bits), block)))
+        keep = min(max(config.VECTOR_RESCORE, k), len(distance))
+        rows = np.sort(np.argpartition(distance, keep - 1)[:keep])  # in file order: the disk reads go forward
+        scores = np.asarray(self.matrix[rows], np.float32) @ query  # vectors have length 1: dot = cosine
+        best = np.argsort(-scores)[:k]
+        return [(int(self.chunk_ids[rows[i]]), float(scores[i])) for i in best]

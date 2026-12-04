@@ -110,7 +110,7 @@ def publish(conn, out_path, ranks=False):
     out.commit()
     out.execute("DETACH DATABASE src")
     if counts["new_vectors"]:
-        embed.load_vectors(out)  # the snapshot first: the server reloads vectors only once it's complete
+        embed.sync_snapshot(out)  # the snapshot first: the server reloads vectors only once it's complete
         set_state(out, "vectors_version", time.time_ns())  # tells the server to reload the vectors
     if ranks:
         set_state(out, "ranks_version", time.time_ns())  # and PageRank and site scores (slow: only when asked)

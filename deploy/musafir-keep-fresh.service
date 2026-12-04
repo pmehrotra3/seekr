@@ -12,6 +12,9 @@ ExecStart=/bin/sh /path/to/musafir/scripts/keep-fresh.sh
 StandardOutput=append:/path/to/musafir/data/keep-fresh.log
 StandardError=append:/path/to/musafir/data/keep-fresh.log
 Nice=5
+# A hard memory ceiling: if this service ever needs more, it alone is stopped, not the whole machine
+MemoryHigh=12G
+MemoryMax=16G
 Restart=always
 RestartSec=60
 

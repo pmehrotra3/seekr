@@ -38,7 +38,7 @@ def test_export_keeps_only_searchable_english_pages(tmp_path):
     assert "chunks_fts_content" not in tables  # contentless keyword index: no second copy of the text
     assert [hit[0] for hit in bm25.keyword_search(out, "ownership")] in ([1, 5], [5, 1])
     assert list(embed.load_vectors(out)[0]) == [1, 5]
-    assert (tmp_path / "serve.db.vectors.npy").exists()
+    assert (tmp_path / "serve.db.vectors.f16").exists()
     assert out.execute("SELECT image FROM documents WHERE id = 1").fetchone()[0] == "https://a.com/photo.jpg"
 
 

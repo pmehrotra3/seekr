@@ -15,6 +15,9 @@ ExecStart=/path/to/musafir/.venv/bin/musafir crawl --forever
 CPUAffinity=12-15
 Nice=10
 IOSchedulingClass=idle
+# A hard memory ceiling: if this service ever needs more, it alone is stopped, not the whole machine
+MemoryHigh=4G
+MemoryMax=6G
 Restart=always
 RestartSec=30
 

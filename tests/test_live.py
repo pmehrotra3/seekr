@@ -81,3 +81,15 @@ def test_live_keeps_going_when_the_database_is_locked(monkeypatch):
     monkeypatch.setattr(config, "LIVE_INTERVAL", 0.1)
     cli.main(["live"])
     assert len(calls) >= 3  # it tried again every round instead of crashing
+
+
+def test_page_limit_stops_new_pages_but_not_refreshing(tmp_path, monkeypatch):
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute("INSERT INTO documents (id, url, word_count, language) VALUES (1, 'https://a.com/', 50, 'en'),"
+                 " (2, 'https://b.com/', 50, 'en'), (3, 'https://c.com/', 0, 'en')")  # 3: nothing to search
+    monkeypatch.setattr(config, "MAX_PAGES", 3)
+    assert not cli.page_limit_reached(conn)
+    monkeypatch.setattr(config, "MAX_PAGES", 2)
+    assert cli.page_limit_reached(conn)
+    monkeypatch.setattr(config, "MAX_PAGES", 0)  # no limit
+    assert not cli.page_limit_reached(conn)
