@@ -1,0 +1,18 @@
+{
+  "scored": "December 2026",
+  "beir": [
+    {"name": "SciFact", "asks": "Is this scientific claim supported?", "bm25_published": 0.665, "musafir": 0.731},
+    {"name": "NFCorpus", "asks": "Medical questions, answered by research", "bm25_published": 0.325, "musafir": 0.362},
+    {"name": "FiQA", "asks": "Personal finance questions", "bm25_published": 0.236, "musafir": 0.417},
+    {"name": "SciDocs", "asks": "Which papers would this paper cite?", "bm25_published": 0.158, "musafir": 0.209}
+  ],
+  "web": {
+    "note": "33 held-out searches with hand-marked answers; differences under about 0.03 are noise.",
+    "stages": [
+      {"stage": "keywords", "adds": "BM25 full-text search", "ndcg": 0.469, "mrr": 0.418},
+      {"stage": "meaning", "adds": "bge-small vectors", "ndcg": 0.561, "mrr": 0.515},
+      {"stage": "both", "adds": "keywords and meaning blended", "ndcg": 0.539, "mrr": 0.450},
+      {"stage": "full", "adds": "+ neural reranker, links, titles (what this site serves)", "ndcg": 0.554, "mrr": 0.546}
+    ]
+  }
+}

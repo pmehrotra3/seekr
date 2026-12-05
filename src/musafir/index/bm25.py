@@ -35,22 +35,37 @@ def build_index(conn, batch=5000):
             return total
 
 
-def to_fts_query(query):
-    """Turn free text into a safe FTS5 query: every word quoted, joined with OR. Stopwords are dropped,
+def to_fts_query(query, joiner=" OR "):
+    """Turn free text into a safe FTS5 query: every word quoted, joined with OR (or AND). Stopwords are dropped,
     unless the query has nothing else ("the who")."""
     words = list(dict.fromkeys(re.findall(r"\w+", query.lower())))
     words = [word for word in words if word not in STOPWORDS] or words
-    return " OR ".join(f'"{word}"' for word in words)
+    return joiner.join(f'"{word}"' for word in words)
 
 
-def keyword_search(conn, query, limit=100):
-    """Return [(chunk_id, bm25 score)], best first. Higher score = better match."""
-    fts_query = to_fts_query(query)
-    if not fts_query:
-        return []
+def ranked(conn, fts_query, limit):
     rows = conn.execute(
         """SELECT rowid, bm25(chunks_fts, ?, ?) AS score FROM chunks_fts
            WHERE chunks_fts MATCH ? ORDER BY score LIMIT ?""",
         (TITLE_WEIGHT, TEXT_WEIGHT, fts_query, limit),
     )
-    return [(row["rowid"], -row["score"]) for row in rows]  # SQLite's bm25() is negative: lower = better
+    return [(row[0], -row[1]) for row in rows]  # SQLite's bm25() is negative: lower = better
+
+
+def keyword_search(conn, query, limit=100):
+    """Return [(chunk_id, bm25 score)], best first. Higher score = better match.
+
+    Chunks with every word first: SQLite scores each chunk that matches, and with 20M+ chunks a common word
+    ("india", "best") matches millions, which took seconds. Chunks with only some of the words are added
+    only when too few have them all (long questions, rare words).
+    """
+    any_word = to_fts_query(query)
+    if not any_word:
+        return []
+    every_word = to_fts_query(query, " AND ")
+    hits = ranked(conn, every_word, limit) if every_word != any_word else []
+    if len(hits) < limit:
+        found = {chunk_id for chunk_id, _ in hits}
+        hits += [hit for hit in ranked(conn, any_word, limit) if hit[0] not in found]
+        hits = sorted(hits, key=lambda hit: hit[1], reverse=True)[:limit]
+    return hits

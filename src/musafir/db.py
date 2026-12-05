@@ -79,12 +79,13 @@ CREATE TABLE IF NOT EXISTS discovered (
 """
 
 
-def connect(path=None):
+def connect(path=None, threads=False):
+    """threads: the connection may be used from another thread (one at a time: the caller makes sure)."""
     path = Path(path or config.DB_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
     # Wait up to 10 minutes for another program's write instead of failing: crawl, index, archive and imports
     # run side by side, and on a busy machine one batch can take minutes. Reads never wait (WAL).
-    conn = sqlite3.connect(path, timeout=600)
+    conn = sqlite3.connect(path, timeout=600, check_same_thread=not threads)
     conn.execute("PRAGMA journal_mode=WAL")  # lets crawl, index and serve use the database at the same time
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)

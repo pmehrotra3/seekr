@@ -25,7 +25,8 @@ def client(tmp_path_factory):
 
 def test_home_page_and_assets_are_served(client):
     home = client.get("/")
-    assert home.status_code == 200 and 'id="key-form"' in home.text
+    assert home.status_code == 200 and "musafir" in home.text
+    assert 'id="key-form"' in client.get("/developers").text
     assert client.get("/app.js").headers["content-type"].startswith("text/javascript")
     assert client.get("/style.css").headers["content-type"].startswith("text/css")
 
@@ -87,3 +88,17 @@ def test_keys_live_apart_from_the_index(tmp_path):
 def test_landing_page_shows_live_index_size(client):
     stats = client.get("/ui/stats").json()
     assert stats["pages"] > 0 and stats["vectors"] > 0
+
+
+def test_every_page_is_served_in_the_layout(client):
+    for path in ("/how", "/metrics", "/developers", "/about"):
+        page = client.get(path)
+        assert page.status_code == 200 and '<nav class="menu">' in page.text and "{" + "content}" not in page.text
+    metrics = client.get("/metrics").text
+    assert "SciFact" in metrics and "BEIR_ROWS" not in metrics and "WEB_ROWS" not in metrics
+
+
+def test_metrics_numbers_include_search_speed(client):
+    client.get("/ui/search", params={"q": "pasta"})
+    stats = client.get("/ui/stats").json()
+    assert stats["searches"] >= 1 and stats["p50_ms"] is not None and stats["ranked_pages"] >= 0

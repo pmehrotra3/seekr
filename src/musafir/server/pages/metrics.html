@@ -1,0 +1,55 @@
+  <main class="page">
+    <header class="page-head">
+      <p class="label">metrics</p>
+      <h1>Measured the way search engines are measured.</h1>
+      <p class="lead">Live numbers from the running index, and quality scores on the public benchmarks researchers
+        use. Every ranking change is scored here before it ships, and the numbers stay up whether they're good or bad.</p>
+    </header>
+
+    <section>
+      <p class="label">live index <span class="dot inline"></span></p>
+      <div class="stats" id="stats">
+        <div><strong data-stat="pages">–</strong><span>pages searchable</span></div>
+        <div><strong data-stat="vectors">–</strong><span>meaning vectors</span></div>
+        <div><strong data-stat="ranked_pages">–</strong><span>pages ranked by links</span></div>
+        <div><strong data-stat="sites">–</strong><span>sites scored by who links to them</span></div>
+        <div><strong data-stat="p50_ms" data-unit="ms">–</strong><span>median search time, recent searches</span></div>
+        <div><strong data-stat="p95_ms" data-unit="ms">–</strong><span>95% of searches faster than</span></div>
+      </div>
+    </section>
+
+    <section class="section-tight">
+      <p class="label">quality: public benchmarks (BEIR)</p>
+      <p class="explain"><strong>nDCG@10</strong> is the standard score for search quality: 1.0 means the ten best
+        results, in the best order, for every question; it gives more credit for good results near the top. BEIR is
+        the public benchmark used in research papers, with questions and human relevance judgements. Musafir is
+        never tuned on these test questions.</p>
+      <table class="table numbers">
+        <thead><tr><th>benchmark</th><th>what it asks</th><th>BM25 baseline</th><th>Musafir</th></tr></thead>
+        <tbody id="beir">BEIR_ROWS</tbody>
+      </table>
+      <p class="explain small">BM25 baseline: the classic keyword method, as published by the BEIR authors. Musafir
+        column: keywords + meaning blended (hybrid). Scores from DATE_SCORED.</p>
+    </section>
+
+    <section class="section-tight">
+      <p class="label">quality: real web searches</p>
+      <p class="explain">Public benchmarks use clean text. The web is messy, so Musafir is also scored on everyday
+        searches over its own index, with the pages a person would want marked by hand.</p>
+      <table class="table numbers">
+        <thead><tr><th>stage</th><th>what it adds</th><th>nDCG@10</th><th>MRR@10</th></tr></thead>
+        <tbody>WEB_ROWS</tbody>
+      </table>
+      <p class="explain small"><strong>MRR@10</strong>: how high the first good result is (1.0 = always first).
+        WEB_NOTE</p>
+    </section>
+
+    <section class="section-tight">
+      <p class="label">efficiency</p>
+      <div class="stats">
+        <div><strong>~1 GB</strong><span>memory for 21M+ vectors (stored as bits; 17 GB as plain numbers)</span></div>
+        <div><strong>100%</strong><span>same top 10 as an exact vector search over every passage</span></div>
+        <div><strong>1</strong><span>laptop runs all of it: crawler, index, ranking and this site</span></div>
+      </div>
+    </section>
+  </main>

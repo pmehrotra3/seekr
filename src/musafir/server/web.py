@@ -9,11 +9,46 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from musafir import config, db
-from musafir.server import api
+from musafir.server import api, metrics
 
 
 class KeyRequest(BaseModel):
     name: str = Field("", max_length=80)  # what the key is for; optional
+
+
+PAGES = {  # path: (page file in pages/, title, description, body class)
+    "/": ("home", "Musafir: the web, travelled for you",
+          "An independent search engine built from scratch on one laptop. No ads, no tracking, and a free API.",
+          "home"),
+    "/how": ("how", "How Musafir works", "Crawl, extract, index twice, rank, keep fresh: a whole search engine on one "
+             "laptop.", "inner"),
+    "/metrics": ("metrics", "Musafir metrics", "Live index size and search quality on public benchmarks.", "inner"),
+    "/developers": ("developers", "Musafir API", "Search results as JSON for your app or AI agent. Free key, no "
+                    "signup.", "inner"),
+    "/about": ("about", "About Musafir", "Musafir means traveller: an independent search engine by Pranav Mehrotra.",
+               "inner"),
+}
+
+
+def render_pages(version):
+    """Each page's content inside the shared layout (header, nav, footer), once at startup."""
+    folder = config.PACKAGE / "server" / "pages"
+    layout = (folder / "_layout.html").read_text()
+    pages = {}
+    for path, (name, title, description, body_class) in PAGES.items():
+        content = (folder / f"{name}.html").read_text()
+        if name == "metrics":
+            content = metrics.fill(content)
+        pages[path] = (layout.replace("{content}", content).replace("{title}", title)
+                       .replace("{description}", description).replace("{body_class}", body_class)
+                       .replace("{version}", version))
+    return pages
+
+
+def page_route(html):
+    async def page():
+        return html
+    return page
 
 
 def create_site(db_path=None, keys_path=None):
@@ -42,11 +77,16 @@ def create_site(db_path=None, keys_path=None):
         cached = getattr(state, "ui_stats", None)
         if cached is None or time.monotonic() - cached[0] > 3600:
             conn = db.connect(db_path)  # its own connection: this runs in a worker thread
-            pages = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            count = lambda sql: conn.execute(sql).fetchone()[0]  # noqa: E731
+            counts = {"pages": count("SELECT COUNT(*) FROM documents"), "vectors": len(state.engine.vectors.chunk_ids),
+                      "sites": count("SELECT COUNT(*) FROM sites"),
+                      "ranked_pages": count("SELECT COUNT(*) FROM pagerank")}
             conn.close()
-            counts = {"pages": pages, "vectors": len(state.engine.vectors.chunk_ids)}
             cached = state.ui_stats = (time.monotonic(), counts)
-        return cached[1]
+        times = sorted(state.latencies)
+        speed = {"searches": len(times), "p50_ms": times[len(times) // 2] if times else None,
+                 "p95_ms": times[int(len(times) * 0.95)] if times else None}
+        return {**cached[1], **speed}
 
     @app.post("/ui/keys", include_in_schema=False)
     async def ui_create_key(request: Request, body: KeyRequest):
@@ -67,11 +107,8 @@ def create_site(db_path=None, keys_path=None):
     # their content, so a new version always gets a new URL.
     files = config.PACKAGE / "server" / "static"
     version = hashlib.sha256((files / "app.js").read_bytes() + (files / "style.css").read_bytes()).hexdigest()[:10]
-    home = (files / "index.html").read_text().replace("?v=VERSION", f"?v={version}")
-
-    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-    async def home_page():
-        return home
+    for path, html in render_pages(version).items():
+        app.add_api_route(path, page_route(html), methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
 
     static = StaticFiles(directory=config.PACKAGE / "server" / "static", html=True)
     app.mount("/", static, name="web")  # last: API routes win

@@ -1,4 +1,4 @@
-// Musafir's page: the landing page, the results view and free API key signup.
+// Musafir's pages: search (home), results, metrics and API key signup. Each part runs only where its page is.
 const PAGE_SIZE = 10;
 const MAX_RESULTS = 30; // the reranker scores the best 30 pages per query
 const KINDS = ["all", "images", "videos", "news"];
@@ -6,6 +6,7 @@ const KINDS = ["all", "images", "videos", "news"];
 const $ = (id) => document.getElementById(id);
 const forms = document.querySelectorAll("form.search");
 const inputs = [...forms].map((form) => form.elements.q);
+const onHome = Boolean($("results-view")); // other pages' search boxes just go to /?q=
 
 function readUrl() {
   const params = new URLSearchParams(location.search);
@@ -156,7 +157,7 @@ function go(query, page = 1, kind = "all") {
   search(query, page, kind);
 }
 
-forms.forEach((form) =>
+if (onHome) forms.forEach((form) =>
   form.addEventListener("submit", (event) => {
     event.preventDefault(); // we fetch the results ourselves instead of reloading the page
     go(form.elements.q.value.trim(), 1, readUrl().kind); // stay on the same tab
@@ -168,16 +169,18 @@ document.querySelectorAll(".try a").forEach((example) =>
     go(new URL(example.href).searchParams.get("q"));
   }),
 );
-document.querySelectorAll(".tabs a").forEach((tab) =>
+if (onHome) document.querySelectorAll(".tabs a").forEach((tab) =>
   tab.addEventListener("click", (event) => {
     event.preventDefault();
     go(readUrl().query, 1, tab.dataset.kind);
   }),
 );
 const here = () => readUrl();
-$("prev").addEventListener("click", () => go(here().query, here().page - 1, here().kind));
-$("next").addEventListener("click", () => go(here().query, here().page + 1, here().kind));
-window.addEventListener("popstate", () => search(here().query, here().page, here().kind)); // Back/Forward buttons
+if (onHome) {
+  $("prev").addEventListener("click", () => go(here().query, here().page - 1, here().kind));
+  $("next").addEventListener("click", () => go(here().query, here().page + 1, here().kind));
+  window.addEventListener("popstate", () => search(here().query, here().page, here().kind)); // Back/Forward buttons
+}
 document.addEventListener("keydown", (event) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
   if (event.key === "/" && !typing) {
@@ -188,48 +191,61 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-// Free API key: the server returns it once; it only keeps a hash.
-$("example").textContent = $("example").textContent.replace("https://seekr.pranavmehrotra.com", location.origin);
-$("key-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const button = event.target.querySelector("button");
-  button.disabled = true;
-  $("key-status").textContent = "";
-  try {
-    const response = await fetch("/ui/keys", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: event.target.elements.name.value }),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Couldn't create a key.");
-    $("key").textContent = data.key;
-    $("key-box").hidden = false;
-    $("example").textContent = $("example").textContent.replace(/Bearer \S+"/, `Bearer ${data.key}"`);
-  } catch (error) {
-    $("key-status").textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-});
-$("copy").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText($("key").textContent);
-    $("copy").textContent = "copied";
-  } catch (error) {
-    getSelection().selectAllChildren($("key")); // clipboard blocked: select it so it can be copied by hand
-  }
-});
+// Free API key (on /developers): the server returns it once; it only keeps a hash.
+if ($("key-form")) {
+  $("example").textContent = $("example").textContent.replace("https://seekr.pranavmehrotra.com", location.origin);
+  $("key-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.target.querySelector("button");
+    button.disabled = true;
+    $("key-status").textContent = "";
+    try {
+      const response = await fetch("/ui/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: event.target.elements.name.value }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Couldn't create a key.");
+      $("key").textContent = data.key;
+      $("key-box").hidden = false;
+      $("example").textContent = $("example").textContent.replace(/Bearer \S+"/, `Bearer ${data.key}"`);
+    } catch (error) {
+      $("key-status").textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("key").textContent);
+      $("copy").textContent = "copied";
+    } catch (error) {
+      getSelection().selectAllChildren($("key")); // clipboard blocked: select it so it can be copied by hand
+    }
+  });
+}
 
-// Live counts under the search box: how big the index is right now.
-fetch("/ui/stats")
-  .then((response) => (response.ok ? response.json() : null))
-  .then((stats) => {
-    if (!stats) return;
-    const number = new Intl.NumberFormat("en");
-    $("live-text").textContent = `live · ${number.format(stats.pages)} pages · ${number.format(stats.vectors)} vectors`;
-    $("live").hidden = false;
-  })
-  .catch(() => {}); // the counts are a nicety: the page works without them
+// Live numbers: the counter under the home search box, and the tiles on /metrics.
+const number = new Intl.NumberFormat("en");
+if ($("live") || document.querySelector("[data-stat]")) {
+  fetch("/ui/stats")
+    .then((response) => (response.ok ? response.json() : null))
+    .then((stats) => {
+      if (!stats) return;
+      if ($("live")) {
+        $("live-text").textContent = `live · ${number.format(stats.pages)} pages · ${number.format(stats.vectors)} vectors`;
+        $("live").hidden = false;
+      }
+      document.querySelectorAll("[data-stat]").forEach((tile) => {
+        const value = stats[tile.dataset.stat];
+        if (value != null) tile.textContent = number.format(value) + (tile.dataset.unit ? ` ${tile.dataset.unit}` : "");
+      });
+    })
+    .catch(() => {}); // the numbers are a nicety: the pages work without them
+}
 
-search(here().query, here().page, here().kind);
+// The menu shows which page this is.
+document.querySelectorAll(".menu a").forEach((item) => item.classList.toggle("active", item.getAttribute("href") === location.pathname));
+
+if (onHome) search(here().query, here().page, here().kind);

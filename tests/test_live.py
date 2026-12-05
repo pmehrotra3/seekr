@@ -93,3 +93,19 @@ def test_page_limit_stops_new_pages_but_not_refreshing(tmp_path, monkeypatch):
     assert cli.page_limit_reached(conn)
     monkeypatch.setattr(config, "MAX_PAGES", 0)  # no limit
     assert not cli.page_limit_reached(conn)
+
+
+def test_server_reloads_in_the_background_without_making_a_search_wait(tmp_path, monkeypatch):
+    path = tmp_path / "t.db"
+    conn = db.connect(path)
+    conn.execute(pagerank.SCHEMA)
+    add_page(conn, 1, "Rust ownership rules")
+    embed.embed_chunks(conn)
+    engine = ranker.SearchEngine(db.connect(path, threads=True), background=True)
+    add_page(conn, 2, "Python asyncio event loop")
+    embed.embed_chunks(conn)
+    monkeypatch.setattr(config, "REFRESH_SECONDS", 0)
+    engine.search("python", mode="vector")  # starts the reload, answers with what's loaded
+    with engine.reloading:  # wait for the reload to finish
+        pass
+    assert list(engine.vectors.chunk_ids) == [1, 2]

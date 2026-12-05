@@ -56,3 +56,14 @@ def test_index_is_built_in_batches(tmp_path):
                      [(i, i) for i in range(1, 8)])
     assert bm25.build_index(conn, batch=3) == 7
     assert bm25.build_index(conn, batch=3) == 0
+
+
+def test_chunks_with_every_word_are_enough_when_there_are_plenty(tmp_path):
+    chunks = {f"both {i}": "delhi court ruling" for i in range(3)}
+    chunks.update({f"one {i}": "delhi weather today" for i in range(3)})
+    conn = make_conn(tmp_path, chunks)
+    queries = []
+    conn.set_trace_callback(queries.append)
+    assert len(bm25.keyword_search(conn, "delhi court", limit=3)) == 3
+    assert sum("MATCH" in q for q in queries) == 1  # the any-word search (slow on a big index) never ran
+    assert len(bm25.keyword_search(conn, "delhi court", limit=5)) == 5  # too few with both: topped up

@@ -1,8 +1,10 @@
 """REST API: search Musafir from any program, with API keys and a rate limit per key."""
+import asyncio
 import hashlib
 import logging
 import secrets
 import sqlite3
+import threading
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -154,9 +156,15 @@ async def search_pages(
 ):
     started = time.perf_counter()
     engine = request.app.state.engine
-    results = engine.search(q, limit=limit, offset=offset, site=site, kind=kind)
-    about = engine.about(q, results) if offset == 0 and kind == "all" else None
+
+    def run():  # in a worker thread, so pages, health checks and other requests aren't stuck behind a search
+        with request.app.state.searching:  # the engine's connection and models: one search at a time
+            results = engine.search(q, limit=limit, offset=offset, site=site, kind=kind)
+            return results, (engine.about(q, results) if offset == 0 and kind == "all" else None)
+
+    results, about = await asyncio.to_thread(run)
     took_ms = round((time.perf_counter() - started) * 1000)
+    request.app.state.latencies.append(took_ms)  # recent search times, for the metrics page
     log.info("search %r offset=%d site=%s -> %d results in %d ms", q, offset, site, len(results), took_ms)
     return {"query": q, "took_ms": took_ms, "results": results, "about": about}
 
@@ -204,7 +212,10 @@ def create_app(db_path=None, keys_path=None):
     async def lifespan(app):
         app.state.conn = db.connect(db_path)
         app.state.keys = keys_db(keys_path)
-        app.state.engine = ranker.SearchEngine(app.state.conn)  # loads vectors + models once, at startup
+        # its own connection: searches run in a worker thread (see search_pages)
+        app.state.engine = ranker.SearchEngine(db.connect(db_path, threads=True), background=True)
+        app.state.searching = threading.Lock()
+        app.state.latencies = deque(maxlen=1000)
         app.state.engine.search("warm up")  # the GPU compiles its kernels on first use; do it before users arrive
         app.state.limiter = RateLimiter(config.RATE_LIMIT_PER_MINUTE)
         yield

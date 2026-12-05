@@ -1,0 +1,56 @@
+  <main class="page">
+    <header class="page-head">
+      <p class="label">api</p>
+      <h1>Search for your app or AI agent. Free.</h1>
+      <p class="lead">The same results as this site, as JSON. Get a key instantly: no account, no email.</p>
+    </header>
+
+    <form id="key-form" class="key-form">
+      <input name="name" maxlength="80" placeholder="what are you building? (optional)" aria-label="What are you building?">
+      <button type="submit">get a key</button>
+    </form>
+    <div id="key-box" class="key-box" hidden>
+      <p>Your key. Copy it now: it is shown only once.</p>
+      <div class="key-row"><code id="key"></code><button id="copy" type="button">copy</button></div>
+    </div>
+    <p id="key-status" class="key-status" aria-live="polite"></p>
+
+    <section class="section-tight">
+      <p class="label">search</p>
+      <pre><code id="example">curl -H "Authorization: Bearer YOUR_KEY" \
+  "https://seekr.pranavmehrotra.com/api/v1/search?q=black+holes&amp;limit=3"</code></pre>
+      <pre><code>{
+  "query": "black holes",
+  "took_ms": 812,
+  "results": [
+    {
+      "url": "https://en.wikipedia.org/wiki/Black_hole",
+      "title": "Black hole",
+      "snippet": "A &lt;mark&gt;black hole&lt;/mark&gt; is a region of spacetime where gravity is so strong…",
+      "published": null,
+      "relevance": 0.98,
+      "signals": { "bm25_rank": 1, "vector_rank": 2, "pagerank": 0.71, "freshness": 0.5 }
+    }
+  ]
+}</code></pre>
+    </section>
+
+    <section class="section-tight">
+      <p class="label">parameters</p>
+      <table class="table">
+        <thead><tr><th>name</th><th>what it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>q</code></td><td>what to search for (required)</td></tr>
+          <tr><td><code>limit</code></td><td>results to return, 1–30 (default 10)</td></tr>
+          <tr><td><code>offset</code></td><td>skip this many, for the next page</td></tr>
+          <tr><td><code>site</code></td><td>only results from one site, e.g. <code>docs.python.org</code></td></tr>
+          <tr><td><code>kind</code></td><td><code>all</code>, <code>images</code>, <code>videos</code> or <code>news</code></td></tr>
+        </tbody>
+      </table>
+      <ul class="facts">
+        <li>60 requests a minute per key</li>
+        <li>every result explains its ranking signals</li>
+        <li><a href="/docs">interactive reference →</a></li>
+      </ul>
+    </section>
+  </main>

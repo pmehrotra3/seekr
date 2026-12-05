@@ -26,7 +26,8 @@ requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.package-data]
-musafir = ["crawl/seeds.txt", "crawl/video_topics.txt", "search/queries.jsonl", "server/static/*"]
+musafir = ["crawl/seeds.txt", "crawl/video_topics.txt", "search/queries.jsonl", "server/static/*",
+           "server/pages/*", "server/benchmarks.json"]
 
 [tool.ruff]
 line-length = 120

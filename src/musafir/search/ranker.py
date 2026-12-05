@@ -2,6 +2,7 @@
 import html
 import math
 import re
+import threading
 import time
 from datetime import date
 from urllib.parse import urlsplit
@@ -10,7 +11,7 @@ import numpy as np
 import torch
 from sentence_transformers import CrossEncoder
 
-from musafir import config
+from musafir import config, db
 from musafir.crawl import discover
 from musafir.index import bm25, embed
 
@@ -135,32 +136,59 @@ def freshness(published):
 
 
 class SearchEngine:
-    def __init__(self, conn):
+    def __init__(self, conn, background=False):
+        """background: reload new vectors and PageRank in a background thread (the server), instead of inside
+        the search that notices them (which made that visitor wait, up to 38 s for PageRank)."""
         self.conn = conn
+        self.background = background
+        self.reloading = threading.Lock()
         self.vectors_version = self.ranks_version = object()  # never equal: the first refresh loads everything
         self.refresh()
 
-    def refresh(self):
-        """Reload the vectors, and PageRank and site scores, if they changed since the last load."""
+    def maybe_refresh(self):
+        if time.monotonic() - self.refreshed_at <= config.REFRESH_SECONDS:
+            return
+        if not self.background:
+            self.refresh()
+        elif self.reloading.acquire(blocking=False):  # one reload at a time; searches go on with what's loaded
+            self.refreshed_at = time.monotonic()
+            threading.Thread(target=self.refresh_in_background, daemon=True).start()
+
+    def refresh_in_background(self):
+        try:
+            conn = db.connect(self.conn.execute("PRAGMA database_list").fetchone()[2])  # its own: another thread
+            try:
+                self.refresh(conn)
+            finally:
+                conn.close()
+        finally:
+            self.reloading.release()
+
+    def refresh(self, conn=None):
+        """Reload the vectors, and PageRank and site scores, if they changed since the last load. Everything new
+        is built first and swapped in at the end, so searches running meanwhile see the old or the new, never half."""
+        conn = conn or self.conn
         self.refreshed_at = time.monotonic()
-        vectors, ranks = self.versions()
+        vectors, ranks = self.versions(conn)
         if vectors != self.vectors_version:
-            self.vectors = embed.VectorIndex(self.conn)
+            self.vectors = embed.VectorIndex(conn)
             self.vectors_version = vectors
         if ranks != self.ranks_version:
-            logs = {doc: math.log(score) for doc, score in self.conn.execute("SELECT doc_id, score FROM pagerank")}
+            logs = {doc: math.log(score) for doc, score in conn.execute("SELECT doc_id, score FROM pagerank")}
             low, high = min(logs.values(), default=0.0), max(logs.values(), default=1.0)
-            self.pagerank = {doc: (value - low) / ((high - low) or 1) for doc, value in logs.items()}  # 0..1
-            self.sites = dict(self.conn.execute("SELECT site, score FROM sites").fetchall())
-            self.ranks_version = ranks
+            for doc, value in logs.items():  # in place: a second dict of millions of pages would double the memory
+                logs[doc] = (value - low) / ((high - low) or 1)  # 0..1
+            sites = dict(conn.execute("SELECT site, score FROM sites").fetchall())
+            self.pagerank, self.sites, self.ranks_version = logs, sites, ranks
 
-    def versions(self):
+    def versions(self, conn=None):
         """(vectors, ranks) version. A published database says when each is complete (see index/publish.py)."""
-        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'publish_state'").fetchone():
-            state = dict(self.conn.execute("SELECT key, value FROM publish_state").fetchall())
+        conn = conn or self.conn
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'publish_state'").fetchone():
+            state = dict(conn.execute("SELECT key, value FROM publish_state").fetchall())
             if "vectors_version" in state or "ranks_version" in state:
                 return state.get("vectors_version"), state.get("ranks_version")
-        return tuple(self.conn.execute(  # otherwise (the crawl database itself): what's in the tables
+        return tuple(conn.execute(  # otherwise (the crawl database itself): what's in the tables
             "SELECT (SELECT MAX(chunk_id) FROM embeddings), "
             "((SELECT COUNT(*) FROM pagerank) || '/' || (SELECT COUNT(*) FROM sites))").fetchone())
 
@@ -218,8 +246,7 @@ class SearchEngine:
         return sorted(pages, key=lambda page: page["final_score"], reverse=True)
 
     def search(self, query, limit=10, offset=0, site=None, mode="full", kind="all"):
-        if time.monotonic() - self.refreshed_at > config.REFRESH_SECONDS:  # reloading takes seconds on a big index
-            self.refresh()
+        self.maybe_refresh()
         pages = self.candidates(query, mode, site, kind)
         if mode == "pagerank":  # hybrid + link authority, no cross-encoder: shows what PageRank adds on its own
             boost = config.W_HYBRID_PAGERANK

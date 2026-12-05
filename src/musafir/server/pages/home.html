@@ -1,0 +1,42 @@
+  <main id="home">
+    <section class="hero">
+      <svg class="mark big" aria-hidden="true"><use href="#mark"/></svg>
+      <h1 class="wordmark">musafir</h1>
+      <p class="tagline">the web, travelled for you. no ads. no tracking.</p>
+      <form class="search big" role="search" action="/">
+        <input name="q" type="search" placeholder="ask anything" autocomplete="off" autofocus aria-label="Search">
+        <button type="submit" aria-label="Search">→</button>
+      </form>
+      <p class="try">
+        <a href="/?q=how+do+black+holes+form">how do black holes form</a>
+        <a href="/?q=supreme+court+of+india">supreme court of india</a>
+        <a href="/?q=python+asyncio+event+loop">python asyncio event loop</a>
+      </p>
+      <p class="live" id="live" hidden><span class="dot"></span><span id="live-text"></span></p>
+    </section>
+
+    <section class="teasers">
+      <a href="/how"><span class="label">01 / how it works</span><strong>A whole search engine, built from scratch, on one laptop.</strong><span class="go">read →</span></a>
+      <a href="/metrics"><span class="label">02 / metrics</span><strong>Scored on the benchmarks search engines use.</strong><span class="go">see the numbers →</span></a>
+      <a href="/developers"><span class="label">03 / api</span><strong>Search for your app or AI agent. Free key, no signup.</strong><span class="go">get a key →</span></a>
+    </section>
+  </main>
+
+  <main id="results-view" hidden>
+    <nav class="tabs" aria-label="Result type">
+      <a data-kind="all" href="#">all</a>
+      <a data-kind="images" href="#">images</a>
+      <a data-kind="videos" href="#">videos</a>
+      <a data-kind="news" href="#">news</a>
+    </nav>
+    <div class="results-column">
+      <p id="status" class="status" aria-live="polite"></p>
+      <ol id="results" class="results"></ol>
+      <nav id="pager" class="pager" hidden>
+        <button id="prev" type="button">← prev</button>
+        <span id="page-label"></span>
+        <button id="next" type="button">next →</button>
+      </nav>
+    </div>
+    <aside id="about" class="about-panel" hidden></aside>
+  </main>
