@@ -50,6 +50,9 @@ cores the bit comparison takes about 0.35 s.
 | MiniLM-L12 reranker | Dev sets up (web 0.658 -> 0.676), test sets flat or down (web 0.549 -> 0.536); 2x slower on CPU | No |
 | bge-reranker-base | Better on science sets, worse on web dev (0.614); 1.5-2x slower | No |
 | mxbai-rerank-xsmall-v1 | Worse on web dev (0.554-0.579); slowest | No |
+| Keyword search: every word first, any word only to top up | 10-20x faster on 22M chunks; BEIR and web scores unchanged | Shipped |
+| Reranker reads 256 tokens per page, not 384 | Dev full 0.652 -> 0.649 (noise), test 0.554 -> 0.584 (noise); reranker 422 -> 254 ms | Shipped |
+| Rerank top 20 or 15 pages instead of 30 | Dev full 0.657 / 0.662 (noise), a little faster, but only 2 pages of results | No |
 | More weight on the first-stage score (0.3) | Helps BEIR, hurts web dev (0.658 -> 0.596) | No |
 
 ## What we learned

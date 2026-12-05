@@ -56,7 +56,7 @@ CANDIDATES = int(os.environ.get("MUSAFIR_CANDIDATES", "100"))  # from each of BM
 RERANK_TOP = int(os.environ.get("MUSAFIR_RERANK_TOP", "30"))  # pages the cross-encoder reads per query
 # MiniLM beat BAAI/bge-reranker-base on our eval (MRR 0.733 vs 0.648) and is 3x faster; try either.
 RERANK_MODEL = os.environ.get("MUSAFIR_RERANK_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
-RERANK_MAX_TOKENS = int(os.environ.get("MUSAFIR_RERANK_MAX_TOKENS", "384"))
+RERANK_MAX_TOKENS = int(os.environ.get("MUSAFIR_RERANK_MAX_TOKENS", "256"))
 # Tuned on evals/queries.jsonl. Freshness is 0: docs show "last updated today", so dates mislead.
 W_RELEVANCE, W_PAGERANK, W_FRESHNESS, W_EXACT = 0.90, 0.05, 0.0, 0.05
 W_SITE = float(os.environ.get("MUSAFIR_W_SITE", "0.05"))  # how many other sites link to the result's site
